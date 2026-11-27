@@ -172,7 +172,7 @@ function TabContextMenu({ tab, index, x, y, onClose }: { tab: Tab; index: number
  * en vue, et un menu qui liste tous les onglets.
  */
 export default function TabBar({ onToggleSidebar, sidebarOpen = false, sidebarCollapsed = false }: { onToggleSidebar?: () => void; sidebarOpen?: boolean; sidebarCollapsed?: boolean }) {
-  const { tabs, activeKey, closeTab, reopenClosed, previous, next, goTo, workspaces } = useTabs();
+  const { tabs, activeKey, closeTab, reopenClosed, goTo, workspaces } = useTabs();
   const { openRenameSession } = useRenameSession();
   const navigate = useNavigate();
   const stripRef = useRef<HTMLDivElement>(null);
@@ -183,13 +183,12 @@ export default function TabBar({ onToggleSidebar, sidebarOpen = false, sidebarCo
   const { openSearch } = useSearchPalette();
 
   // Raccourcis d'onglets, sur Alt/Option : Ctrl/⌘+W et +T appartiennent au navigateur. Alt+W tape ∑ sur un
-  // clavier Mac français, d'où l'alternative Alt+< (touche physique à gauche du W ou du X).
+  // clavier Mac français, d'où l'alternative Alt+< (touche physique à gauche du W ou du X). Pas d'onglet
+  // précédent/suivant sur Alt+[ / Alt+] : sur un Mac français ces touches sont ^ et $, et Option+$ tape €.
   useShortcut({ id: 'tabs.close', keys: ['alt+code:KeyW', 'alt+code:IntlBackslash', 'alt+code:Comma'], label: "Fermer l'onglet actif", scope: 'global', area: 'Onglets' }, () => {
     if (tabs.some((t) => t.key === activeKey)) closeTab(activeKey);
   });
   useShortcut({ id: 'tabs.reopen', keys: ['alt+shift+code:KeyT'], label: "Rouvrir l'onglet fermé", scope: 'global', area: 'Onglets' }, () => reopenClosed());
-  useShortcut({ id: 'tabs.previous', keys: ['alt+code:BracketLeft', 'alt+shift+code:BracketLeft'], label: 'Onglet précédent', scope: 'global', area: 'Onglets', anyShift: true }, () => previous());
-  useShortcut({ id: 'tabs.next', keys: ['alt+code:BracketRight', 'alt+shift+code:BracketRight'], label: 'Onglet suivant', scope: 'global', area: 'Onglets', anyShift: true }, () => next());
   useShortcut({ id: 'tabs.go', keys: ['alt+code:digit'], label: 'Aller à l’onglet n° (9 : le dernier)', scope: 'global', area: 'Onglets' }, (e) => goTo(Number(e.code.replace('Digit', ''))));
 
   const updateOverflow = useCallback(() => {
