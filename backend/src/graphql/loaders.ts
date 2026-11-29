@@ -1,5 +1,5 @@
 import type { Project } from '../projects/types.js';
-import { riskService, type PullRequestRisk } from '../deliveries/riskService.js';
+import { riskService, type PolicyState, type PullRequestRisk } from '../deliveries/riskService.js';
 import { attestedCheckRepository, type AttestedCheck } from '../deliveries/attestedCheckRepository.js';
 import { pullRequestRepository } from '../pullRequests/repository.js';
 import type { TrackedPullRequest } from '../pullRequests/types.js';
@@ -131,6 +131,8 @@ export function createLoaders() {
     attestedCheck: createBatcher<string, AttestedCheck>((ids) => attestedCheckRepository.latestForPullRequests(ids)),
     /** Niveau de risque d'une PR suivie (politique de livraison). */
     pullRequestRisk: createBatcher<string, PullRequestRisk>((ids) => riskService.getMany(ids)),
+    /** Dernière décision de la politique de livraison pour une PR suivie. */
+    pullRequestPolicyState: createBatcher<string, PolicyState>((ids) => riskService.statesOf(ids)),
   };
 }
 

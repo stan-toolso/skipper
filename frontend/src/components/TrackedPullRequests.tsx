@@ -45,7 +45,7 @@ export function PullRequestStageBadge({ stage, className = '' }: { stage: PullRe
 }
 
 /** Indicateurs GitHub (checks, conflits, revue) d'une PR suivie, à partir de son instantané ; travail local d'une PR en préparation. */
-export function TrackedPullRequestIndicators({ pr }: { pr: TrackedPullRequestSummary }) {
+export function TrackedPullRequestIndicators({ pr, policyText = false }: { pr: TrackedPullRequestSummary; policyText?: boolean }) {
   if (pr.status === 'PENDING') {
     const work = localWorkText(pr);
     return work ? <span className="small text-secondary">{work}</span> : null;
@@ -55,6 +55,7 @@ export function TrackedPullRequestIndicators({ pr }: { pr: TrackedPullRequestSum
     <>
       <PullRequestIndicators pr={{ number: pr.number ?? 0, title: pr.title, url: pr.url, state: 'OPEN', isDraft: pr.isDraft, mergeable: pr.mergeable ?? 'UNKNOWN', reviewDecision: pr.reviewDecision, checksState: pr.checksState, headRefName: '', baseRefName: '' }} showState={false} />
       {pr.attestedCheck && <AttestedCheckBadge check={pr.attestedCheck} />}
+      {pr.policyState && <PolicyStateBadge state={pr.policyState} text={policyText} />}
       {pr.risk && (
         <span className={`small ms-1 ${pr.risk.level >= 2 ? 'text-warning' : 'text-secondary'}`} title={riskTitle(pr.risk)}>
           <i className="bi bi-speedometer2 me-1" />
@@ -67,6 +68,18 @@ export function TrackedPullRequestIndicators({ pr }: { pr: TrackedPullRequestSum
 }
 
 const RISK_LEVELS = ['routine', 'visible', 'sensible', 'décision'];
+
+/** Où en est la politique de livraison pour la PR : icône (puces) ou texte court (listes, fiche). */
+export function PolicyStateBadge({ state, text }: { state: NonNullable<TrackedPullRequestSummary['policyState']>; text?: boolean }) {
+  const icon = state.action === 'merge' ? 'bi-check2-circle' : state.until ? 'bi-hourglass-split' : state.action === 'approval' || /accord|personne/.test(state.reason) ? 'bi-person-raised-hand' : 'bi-robot';
+  const title = `Politique de livraison : ${state.reason} (mis à jour ${new Date(state.updatedAt).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })})`;
+  return (
+    <span className="small ms-1 text-secondary policy-state" title={title} aria-label={title}>
+      <i className={`bi ${icon}`} />
+      {text && <span className="ms-1">{state.reason}</span>}
+    </span>
+  );
+}
 
 /** Info-bulle du niveau de risque : niveau, raisons, délai d'opposition ou blocage. */
 function riskTitle(r: NonNullable<TrackedPullRequestSummary['risk']>): string {

@@ -35,6 +35,7 @@ const m = vi.hoisted(() => ({
   vetoSuspended: [] as string[],
   digestClaims: [] as string[],
   posted: [] as Array<{ id: string; body: string }>,
+  states: [] as Array<{ id: string; action: string; reason: string; until: Date | null }>,
 }));
 
 vi.mock('../git/service.js', () => ({ headCommitOf: async () => m.head }));
@@ -89,6 +90,7 @@ vi.mock('./riskService.js', () => ({
     autoMergedCount: async () => m.autoMergedCount,
     openOfProject: async () => [],
     autoMergedSince: async () => [{ number: 501, title: 'Texte', level: 0 }],
+    saveState: async (id: string, action: string, reason: string, until: Date | null) => void m.states.push({ id, action, reason, until }),
     get: async (id: string) => m.risks[id] ?? null,
     save: async (input: { pullRequestId: string }) => (m.risks[input.pullRequestId] = { ...input, approvalAskedAt: null, vetoUntil: null, blockedAt: null, autoMergedAt: null }),
     markApprovalAsked: async (id: string) => {
@@ -156,7 +158,7 @@ vi.mock('./service.js', () => ({
   },
 }));
 
-const { deliveryPolicyService } = await import('./autoMerge.js');
+const { deliveryPolicyService, stateOf } = await import('./autoMerge.js');
 
 const policyOf = (over: Partial<DeliveryPolicy> = {}): DeliveryPolicy => ({
   projectId: 'p',
@@ -199,6 +201,7 @@ beforeEach(() => {
   m.vetoSuspended = [];
   m.digestClaims = [];
   m.posted = [];
+  m.states = [];
   m.prs = [pr()];
   m.tasks = { t1: { id: 't1', tags: ['auto', 'backend'] } };
   m.sessions = [];
@@ -468,5 +471,28 @@ describe('livraison autonome, lot 3 : délai d’opposition, disjoncteur, bilan'
     await expect(deliveryPolicyService.set('p', [], 'admin1', { defaultMode: 'AUTO_MERGE', maxAutoLevel: 1, vetoMaxLevel: 2, vetoHours: '25-3' })).rejects.toThrow(/Plage/);
     await deliveryPolicyService.set('p', [], 'admin1', { defaultMode: 'AUTO_MERGE', maxAutoLevel: 1, vetoMaxLevel: 2, vetoMinutes: 45, dailyDigest: true });
     expect(m.saved.at(-1)).toMatchObject({ opts: { vetoMaxLevel: 2, vetoMinutes: 45, vetoHours: '9-19', dailyDigest: true } });
+  });
+});
+
+describe('état de la politique affiché sur la PR', () => {
+  it('traduit chaque décision ; rien pour une PR hors politique', () => {
+    expect(stateOf({ action: 'check' })).toEqual({ reason: 'contrôle attesté lancé', until: null });
+    expect(stateOf({ action: 'approval', level: 3, reviewSessionId: 'r' })?.reason).toContain('accord');
+    const until = new Date('2026-11-29T15:05:00Z');
+    expect(stateOf({ action: 'wait', reason: 'part aujourd’hui à 16:05 sauf objection', until })).toEqual({ reason: 'part aujourd’hui à 16:05 sauf objection', until });
+    expect(stateOf({ action: 'skip', reason: 'tâche en livraison manuelle' })).toBeNull();
+    expect(stateOf({ action: 'skip', reason: 'relue favorablement ; livraison manuelle' })).not.toBeNull();
+  });
+
+  it('rangé seulement quand la décision change, avec l’heure du délai d’opposition', async () => {
+    m.policy = policyOf({ rules: [{ tag: 'auto', mode: 'auto_merge' }], maxAutoLevel: 1, vetoMaxLevel: 2 });
+    m.prs = [pr({ id: 'pr-state' })];
+    m.sessions = [reviewSession({ report: '✅ Rien de bloquant\n\nNiveau de risque : 2' })];
+    await deliveryPolicyService.tick();
+    await deliveryPolicyService.tick();
+    const mine = m.states.filter((x) => x.id === 'pr-state');
+    expect(mine).toHaveLength(1);
+    expect(mine[0].reason).toMatch(/^part .* sauf objection$/);
+    expect(mine[0].until).toBeInstanceOf(Date);
   });
 });

@@ -339,7 +339,7 @@ export default function TaskPage() {
                             </span>
                           )}
                           <PullRequestStageBadge stage={pr.stage} />
-                          <TrackedPullRequestIndicators pr={pr} />
+                          <TrackedPullRequestIndicators pr={pr} policyText />
                         </div>
                         <div className="text-secondary mt-1">
                           <span className="font-monospace">{pr.headBranch}</span>

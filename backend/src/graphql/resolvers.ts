@@ -672,6 +672,7 @@ export const resolvers = {
   TrackedPullRequest: {
     attestedCheck: async (pr: TrackedPullRequest, _: unknown, ctx: Ctx) => (await loadersOf(ctx).attestedCheck(pr.id)) ?? null,
     risk: async (pr: TrackedPullRequest, _: unknown, ctx: Ctx) => (await loadersOf(ctx).pullRequestRisk(pr.id)) ?? null,
+    policyState: async (pr: TrackedPullRequest, _: unknown, ctx: Ctx) => (pr.status === 'open' ? ((await loadersOf(ctx).pullRequestPolicyState(pr.id)) ?? null) : null),
     project: (pr: TrackedPullRequest, _: unknown, ctx: Ctx) => loadersOf(ctx).project(pr.projectId),
     task: (pr: TrackedPullRequest) => (pr.taskId ? taskService.get(pr.taskId).catch(() => null) : null),
     status: (pr: TrackedPullRequest) => pr.status.toUpperCase(),
