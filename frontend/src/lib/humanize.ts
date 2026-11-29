@@ -254,6 +254,24 @@ export function describeTool(rawName: string, input: Record<string, unknown> = {
         const [label, detail, action] = verbs[op] ?? [`Planifications : ${op}`, undefined, `utiliser les planifications (${op})`];
         return { label, detail, action };
       }
+      if (name.startsWith('mcp__deliveries__')) {
+        const op = name.slice('mcp__deliveries__'.length);
+        const removing = input.remove === true;
+        const command = str(input, 'command');
+        const rules = Array.isArray(input.rules) ? (input.rules as { tag?: string; mode?: string }[]).map((r) => `${r.tag ?? '?'} → ${r.mode === 'auto_merge' ? 'fusion automatique' : 'manuelle'}`).join(', ') : undefined;
+        const verbs: Record<string, [string, string | undefined, string]> = {
+          deploy_config: ['Lecture de la mise en production du projet', undefined, 'lire la mise en production du projet'],
+          policy: ['Lecture de la politique de livraison du projet', undefined, 'lire la politique de livraison du projet'],
+          set_deploy_config: removing
+            ? ['Retrait de la mise en production du projet', undefined, 'retirer la mise en production du projet']
+            : [`Modification de la mise en production du projet${str(input, 'vault_item') ? ` (serveur ${str(input, 'vault_item')})` : ''}`, command, 'modifier la mise en production du projet'],
+          set_policy: removing
+            ? ['Retrait de la politique de livraison du projet', undefined, 'retirer la politique de livraison du projet']
+            : ['Modification de la politique de livraison du projet (les fusions automatiques se feront avec votre compte)', rules, 'modifier la politique de livraison du projet'],
+        };
+        const [label, detail, action] = verbs[op] ?? [`Livraisons : ${op}`, undefined, `utiliser les réglages de livraison (${op})`];
+        return { label, detail, action };
+      }
       if (name.startsWith('mcp__connections__') || name.startsWith('mcp__vault__')) {
         const op = name.replace(/^mcp__(connections|vault)__/, '');
         const conn = str(input, 'connection') ?? str(input, 'item') ?? '';

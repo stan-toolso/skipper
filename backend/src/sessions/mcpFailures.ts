@@ -28,6 +28,7 @@ const LABELS: Record<string, string> = {
   projects: 'Outils des projets',
   chrome: 'Outils du navigateur Chrome',
   schedules: 'Outils des planifications',
+  deliveries: 'Outils des livraisons',
 };
 
 export interface McpServerFailure {

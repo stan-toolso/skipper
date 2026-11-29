@@ -18,6 +18,7 @@ import { createPreviewMcpServer } from '../previews/mcp.js';
 import { createChromeMcpServer } from '../chrome/mcp.js';
 import { createBoardMcpServer } from '../board/mcp.js';
 import { createSchedulesMcpServer } from '../schedules/mcp.js';
+import { createDeliveriesMcpServer } from '../deliveries/mcp.js';
 import { createSharedPagesMcpServer } from '../sharedPages/mcp.js';
 import { createTasksMcpServer } from '../tasks/mcp.js';
 import { createVaultMcpServer } from '../vault/mcp.js';
@@ -51,6 +52,7 @@ const servers: Record<string, () => McpSdkServerConfigWithInstance> = {
   preview: () => createPreviewMcpServer({ worksessionId: 'w', ownerId: 'u' }),
   board: () => createBoardMcpServer({ project, sessionId: 's', userId: 'u' }),
   schedules: () => createSchedulesMcpServer({ project, sessionId: 's', ownerId: 'u', requestedById: null, rightsHolderId: 'u' }),
+  deliveries: () => createDeliveriesMcpServer({ project, sessionId: 's', rightsHolderId: 'u' }),
   chrome: () => createChromeMcpServer({ userId: 'u', sessionId: 's', sessionName: 'Session' }),
   google: () => createGoogleMcpServer({ project, accounts: [googleAccount], sessionId: 's', cwd: '/tmp', emit: async () => undefined }),
 };

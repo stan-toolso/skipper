@@ -262,6 +262,7 @@ backend/
     deliveries/
       service.ts               # livraisons : « Livrer » (base, push, PR, CI verte, fusion), déploiements sous verrou après CI verte, lots, reprise
       repository.ts            # tables deliveries et deploy_configs
+      mcp.ts                   # serveur MCP `deliveries` des agents : lire et modifier la mise en production et la politique de livraison (sessions d'un admin)
     pullRequests/
       types.ts                 # pull request suivie : statut, étape dérivée (en préparation, brouillon, à fusionner, fusionnée, annulée), dépôt, textes pour les agents
       repository.ts            # table pull_requests
@@ -1082,6 +1083,18 @@ disparue passe en échec (tâche des orphelins). L'onglet montre aussi la CI de 
 quel commit, durée, résultat, étapes et sortie). Les agents lisent l'état de la CI avec l'outil `tasks.ci_status`
 (branche ou commit, même lecture des checks que les PR, `git/ci.ts`). API : queries `deliveries`, `delivery`,
 `deployConfig`, `ciStatus` ; mutations `deliver`, `requestDeploy`, `cancelDelivery`, `setDeployConfig`.
+
+**Depuis un agent** (serveur MCP `deliveries`, `backend/src/deliveries/mcp.ts`) : une session lit et modifie les
+réglages de l'onglet Livraisons. Outils libres (lecture, droits de la personne qui pilote) : `deploy_config` (mise en
+production) et `policy` (politique de livraison, compte de fusion). Outils soumis à l'autorisation de la personne :
+`set_deploy_config` et `set_policy` (seuls les champs donnés changent ; `rules` remplace la liste ; `remove: true`
+retire le réglage). **Réservés aux sessions dont la personne à l'origine** (celle qui a pris la main, sinon celle qui
+a demandé le travail à l'agent, sinon la propriétaire ; `sessionRequester` des demandes d'accord) **est
+administratrice du projet** : un agent administrateur lancé sans personne, ou à la demande d'un simple membre, ne
+peut rien modifier. Les écritures se font au nom de cette personne (contrôle de l'élément SSH du coffre pour elle ;
+elle devient le compte de fusion de la politique, ce qui réarme aussi la mise en production automatique et le délai
+d'opposition suspendus) et sont inscrites au journal d'audit (`delivery.config`, `delivery.policy`, acteur = la
+session, `via: 'session'`). Pas de serveur `deliveries` dans l'espace personnel ni dans les chats.
 
 **Revue de code par un agent** (`backend/src/reviews/`) : « Faire relire par un agent » (section « Branche vs base »
 du panneau git, menu « ⋮ » d'une PR suivie ouverte ou en préparation) lance une session Claude **en lecture seule**
