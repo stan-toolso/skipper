@@ -81,7 +81,36 @@ export function parseNumstat(text: string): FileChange[] {
   return out;
 }
 
+/** Dernière décision de la politique de livraison pour une PR (affichée sur la PR). */
+export interface PolicyState {
+  pullRequestId: string;
+  action: string;
+  reason: string;
+  until: Date | null;
+  updatedAt: Date;
+}
+
 export const riskService = {
+  /** Range la décision courante de la politique pour une PR (appelé seulement quand elle change). */
+  async saveState(pullRequestId: string, action: string, reason: string, until: Date | null): Promise<void> {
+    await pool.query(
+      `INSERT INTO pull_request_policy_states (pull_request_id, action, reason, until, updated_at) VALUES ($1, $2, $3, $4, now())
+       ON CONFLICT (pull_request_id) DO UPDATE SET action = EXCLUDED.action, reason = EXCLUDED.reason, until = EXCLUDED.until, updated_at = now()`,
+      [pullRequestId, action, reason.slice(0, 500), until],
+    );
+  },
+
+  async statesOf(ids: readonly string[]): Promise<Map<string, PolicyState>> {
+    const out = new Map<string, PolicyState>();
+    if (!ids.length) return out;
+    const { rows } = await pool.query<{ pull_request_id: string; action: string; reason: string; until: Date | null; updated_at: Date }>(
+      'SELECT * FROM pull_request_policy_states WHERE pull_request_id = ANY($1::uuid[])',
+      [ids],
+    );
+    for (const r of rows) out.set(r.pull_request_id, { pullRequestId: r.pull_request_id, action: r.action, reason: r.reason, until: r.until, updatedAt: r.updated_at });
+    return out;
+  },
+
   /** Règles du dépôt sur la branche de base (`origin/<base>`, à défaut `<base>`) ; null : pas de fichier. Lève Error : fichier invalide. */
   async configFor(repoDir: string, baseBranch: string): Promise<RiskConfig | null> {
     const base = baseBranch.replace(/^origin\//, '');

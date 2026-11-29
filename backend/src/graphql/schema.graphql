@@ -1870,6 +1870,17 @@ enum PullRequestStage {
   CANCELLED
 }
 
+"Dernière décision de la politique de livraison pour une PR suivie."
+type PullRequestPolicyState {
+  "check, review, merge, approval, announce, wait, skip."
+  action: String!
+  "Ce qui se passe, en clair (« contrôle attesté en cours », « part aujourd'hui à 14:30 sauf objection »…)."
+  reason: String!
+  "Échéance (délai d'opposition)."
+  until: DateTime
+  updatedAt: DateTime!
+}
+
 "Niveau de risque d'une PR : règles du dépôt (.skipper/risk.json de la base) et relecteur, le plus haut."
 type PullRequestRisk {
   sha: String!
@@ -1920,6 +1931,8 @@ type TrackedPullRequest {
   attestedCheck: AttestedCheck
   "Niveau de risque évalué pour la politique de livraison (dernier commit relu favorablement) ; null : pas évalué."
   risk: PullRequestRisk
+  "Où en est la politique de livraison pour cette PR (dernière décision) ; null : PR hors politique."
+  policyState: PullRequestPolicyState
   project: Project!
   task: Task
   "Dépôt GitHub « owner/name » de la PR (celui du projet le plus souvent) ; vide sans GitHub."

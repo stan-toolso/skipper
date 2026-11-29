@@ -20,7 +20,7 @@ import { worksessionRepository } from '../worksessions/repository.js';
 import { worksessionPath } from '../worksessions/service.js';
 import type { AttestedCheck } from './attestedCheckRepository.js';
 import { attestedChecks } from './attestedChecks.js';
-import { autoMergeDecision, MAX_AUTO_REVIEWS, MAX_CHECK_FAILURES, normalizePolicyRules, policyActive, policyFor, type AutoMergeDecision, type CheckState, type DeliveryPolicy, type DeliveryPolicyMode, type ReviewState } from './policy.js';
+import { autoMergeDecision, parisTime, MAX_AUTO_REVIEWS, MAX_CHECK_FAILURES, normalizePolicyRules, policyActive, policyFor, type AutoMergeDecision, type CheckState, type DeliveryPolicy, type DeliveryPolicyMode, type ReviewState } from './policy.js';
 import { deliveryRepository } from './repository.js';
 import { assessRisk as assessRiskRules, combineRisk, RISK_LABELS, reviewRiskLevel, type FileChange, type RiskLevel } from './risk.js';
 import { applyBumps, BUMP_DAYS, circuitDecision, digestText, dirOf, parseVetoHours, VETO_TIMEZONE, vetoDeadline } from './veto.js';
@@ -206,8 +206,8 @@ export const deliveryPolicyService = {
     const deploy = policy.autoDeploy && !policy.autoDeploySuspendedAt && Boolean(await deliveryRepository.getConfig(project.id));
 
     if (decision.action === 'announce') {
-      await announceVeto(project, pr, task.id, policy, headSha!, risk!, deploy);
-      return note(pr, { action: 'wait', reason: "délai d'opposition annoncé" });
+      const until = await announceVeto(project, pr, task.id, policy, headSha!, risk!, deploy);
+      return note(pr, until ? { action: 'wait', reason: `part ${parisTime(until)} sauf objection`, until } : { action: 'wait', reason: "délai d'opposition annoncé" });
     }
 
     if (decision.action === 'approval') {
@@ -383,8 +383,31 @@ function note(pr: TrackedPullRequest, decision: AutoMergeDecision): AutoMergeDec
   if (lastDecision.get(pr.id) !== text) {
     lastDecision.set(pr.id, text);
     log.info(`[deliveries] fusion automatique, PR #${pr.number ?? '?'} : ${text}`);
+    const state = stateOf(decision);
+    if (state) void riskService.saveState(pr.id, decision.action, state.reason, state.until).catch((err) => log.warn('[deliveries] état de la politique non rangé', err));
   }
   return decision;
+}
+
+/** Ce qu'on affiche sur la PR pour une décision (null : rien, PR hors politique). */
+export function stateOf(decision: AutoMergeDecision): { reason: string; until: Date | null } | null {
+  switch (decision.action) {
+    case 'check':
+      return { reason: 'contrôle attesté lancé', until: null };
+    case 'review':
+      return { reason: 'relecture par un agent lancée', until: null };
+    case 'merge':
+      return { reason: 'fusion lancée par Skipper', until: null };
+    case 'approval':
+      return { reason: `niveau de risque ${decision.level ?? 'inconnu'} : accord d'une personne demandé`, until: null };
+    case 'announce':
+      return { reason: "délai d'opposition annoncé", until: null };
+    case 'wait':
+      return { reason: decision.reason, until: decision.until ?? null };
+    case 'skip':
+      // Hors politique (tâche manuelle, PR fermée, sans tâche) : rien à montrer, sauf une PR relue favorablement.
+      return decision.reason.startsWith('relue') ? { reason: decision.reason, until: null } : null;
+  }
 }
 
 /** L'instruction envoyée au développeur après un contrôle attesté rouge. */
@@ -455,9 +478,9 @@ async function assessRisk(project: { id: string; gitBranch?: string | null }, pr
 }
 
 /** Délai d'opposition : annonce une fois par commit (fil de la tâche, notification) l'heure à laquelle la PR partira. */
-async function announceVeto(project: { id: string; name: string }, pr: TrackedPullRequest, taskId: string, policy: DeliveryPolicy, sha: string, risk: PullRequestRisk, deploy: boolean): Promise<void> {
+async function announceVeto(project: { id: string; name: string }, pr: TrackedPullRequest, taskId: string, policy: DeliveryPolicy, sha: string, risk: PullRequestRisk, deploy: boolean): Promise<Date | null> {
   const until = vetoDeadline(new Date(), policy.vetoMinutes, policy.vetoHours);
-  if (!(await riskService.announceVeto(pr.id, sha, until))) return;
+  if (!(await riskService.announceVeto(pr.id, sha, until))) return null;
   const at = new Intl.DateTimeFormat('fr-FR', { timeZone: VETO_TIMEZONE, weekday: 'long', hour: '2-digit', minute: '2-digit' }).format(until);
   const level = risk.level as RiskLevel;
   const body = [
@@ -469,6 +492,7 @@ async function announceVeto(project: { id: string; name: string }, pr: TrackedPu
   await taskService.update(taskId, { statusTag: 'sauf objection' }).catch(() => undefined);
   void notificationService.notify({ type: 'delivery.veto', title: `PR #${pr.number ?? '?'} part ${at} sauf objection (niveau ${level})`, message: `${project.name} · ${pr.title}`, link: `/tasks/${taskId}`, projectId: project.id });
   log.info(`[deliveries] PR #${pr.number ?? '?'} (${project.name}) : niveau ${level}, délai d'opposition jusqu'à ${until.toISOString()}`);
+  return until;
 }
 
 /** Niveau au-dessus du plafond : une demande par commit (fil de la tâche, étiquette « accord MEP », notification). */

@@ -690,7 +690,7 @@ const requests = [
 
 let prSeq = 0;
 const pr = (p, t, number, title, headBranch, stage, opts = {}) => ({
-  __typename: 'TrackedPullRequest', id: `pr-${++prSeq}`, project: p, task: t, repo: p.gitUrl.replace('https://github.com/', ''), foreignRepo: false, risk: null, attestedCheck: null,
+  __typename: 'TrackedPullRequest', id: `pr-${++prSeq}`, project: p, task: t, repo: p.gitUrl.replace('https://github.com/', ''), foreignRepo: false, risk: opts.risk ?? null, attestedCheck: opts.attestedCheck ?? null, policyState: opts.policyState ?? null,
   number, url: number ? `${p.gitUrl}/pull/${number}` : '', worksession: () => sessions.find((s) => s.worksession?.branch === headBranch)?.worksession ?? null,
   localCommits: stage === 'PENDING' ? 3 : 0, localChanges: stage === 'PENDING' ? 2 : 0, title, headBranch, baseBranch: 'main',
   status: { PENDING: 'PENDING', DRAFT: 'OPEN', TO_MERGE: 'OPEN', MERGED: 'MERGED', CANCELLED: 'CLOSED' }[stage], isDraft: stage === 'DRAFT', stage,
@@ -701,7 +701,14 @@ const pr = (p, t, number, title, headBranch, stage, opts = {}) => ({
 });
 const pullRequests = [
   pr(P.site, T.tarifs, null, 'Refonte de la page tarifs', 'page-tarifs', 'PENDING'),
-  pr(P.mobile, T.cotis, 42, 'Paiement des cotisations en trois fois', 'max-cotisations', 'TO_MERGE', { review: 'APPROVED', age: 40 }),
+  pr(P.mobile, T.cotis, 42, 'Paiement des cotisations en trois fois', 'max-cotisations', 'TO_MERGE', {
+    review: 'APPROVED',
+    age: 40,
+    // Politique de livraison : contrôle attesté vert, relu, niveau 2, part sauf objection.
+    attestedCheck: { __typename: 'AttestedCheck', id: 'ac-1', sha: '5e1f0a2b9c', status: 'PASSED', source: 'SKIPPER', command: 'npm run ci', seconds: 182, log: null, error: null, attempts: 1, createdAt: ago(30), finishedAt: ago(27) },
+    risk: { __typename: 'PullRequestRisk', sha: '5e1f0a2b9c', level: 2, rulesLevel: 2, reviewerLevel: 1, reasons: ['paiement (niveau 2 : src/payments/installments.ts)', 'relecteur : niveau 1 — écran de paiement'], approvalAskedAt: null, assessedAt: ago(20), vetoUntil: ago(-25), blockedAt: null, blockedBy: null, blockedReason: null, autoMergedAt: null },
+    policyState: { __typename: 'PullRequestPolicyState', action: 'wait', reason: "part aujourd'hui à 16:05 sauf objection", until: ago(-25), updatedAt: ago(20) },
+  }),
   pr(P.api, T.pdf, 118, 'Export PDF des factures', 'export-pdf', 'DRAFT', { age: 45 }),
   pr(P.api, T.stripe, 115, 'Migration vers l’API Stripe 2026-10', 'stripe-2026-10', 'MERGED', { age: 60 * 27 }),
   pr(P.site, T.contact, 87, 'Formulaire de contact : champs empilés sous 400 px', 'formulaire-contact', 'TO_MERGE', { checks: 'FAILURE', age: 60 * 4 }),

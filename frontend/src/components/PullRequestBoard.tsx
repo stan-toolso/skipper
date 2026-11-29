@@ -106,7 +106,7 @@ function PullRequestRow({ pr, canWrite, sent, onOpen, onTechnical, onRequest }: 
           <PullRequestStageBadge stage={pr.stage} />
           <span className="prq-ref">{pr.number != null ? prRef(pr) : <i className="bi bi-code-slash" title="Pas encore ouverte sur la forge" />}</span>
           <span className="prq-name">{pr.title}</span>
-          {pr.status === 'OPEN' && <TrackedPullRequestIndicators pr={pr} />}
+          {pr.status === 'OPEN' && <TrackedPullRequestIndicators pr={pr} policyText />}
         </div>
         <div className="prq-meta">
           {pr.task && (
@@ -257,7 +257,7 @@ export function PullRequestSheet({ pr, canWrite, sent, onRequest, onTechnical, o
             <>
               <dt>État</dt>
               <dd>
-                <TrackedPullRequestIndicators pr={pr} /> {stateText(pr)}
+                <TrackedPullRequestIndicators pr={pr} policyText /> {stateText(pr)}
               </dd>
             </>
           )}

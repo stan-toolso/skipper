@@ -135,6 +135,16 @@ describe.skipIf(!adminUrl)('contrôles attestés (PostgreSQL)', () => {
     expect((await deliveries.autoMergeProjects()).map((p) => p.projectId)).toContain(project);
   });
 
+  it('état de la politique par PR : rangé, remplacé, lu en lot', async () => {
+    const { riskService } = await import('./riskService.js');
+    const until = new Date(Date.now() + 1800_000);
+    await riskService.saveState(prId, 'check', 'contrôle attesté lancé', null);
+    await riskService.saveState(prId, 'wait', 'part sauf objection', until);
+    const states = await riskService.statesOf([prId]);
+    expect(states.get(prId)).toMatchObject({ action: 'wait', reason: 'part sauf objection' });
+    expect(states.get(prId)?.until?.getTime()).toBe(until.getTime());
+  });
+
   it('politique : mode par défaut et relecture de toutes les PR', async () => {
     await deliveries.setPolicy(project, [], stan, { reviewAll: true });
     expect(await deliveries.getPolicy(project)).toMatchObject({ rules: [], defaultMode: 'manual', reviewAll: true, mergeUserId: stan });

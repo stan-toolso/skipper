@@ -142,12 +142,20 @@ export interface AutoMergeInput {
 
 export type AutoMergeDecision =
   | { action: 'skip'; reason: string }
-  | { action: 'wait'; reason: string }
+  | { action: 'wait'; reason: string; until?: Date }
   | { action: 'check' }
   | { action: 'review' }
   | { action: 'approval'; level: number | null; reviewSessionId: string }
   | { action: 'announce'; level: number; reviewSessionId: string }
   | { action: 'merge'; reviewSessionId: string };
+
+/** « aujourd'hui à 14:30 » / « lundi à 09:30 » (heure de Paris), pour les raisons affichées. */
+export function parisTime(at: Date, now = new Date()): string {
+  const day = (d: Date) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  const hm = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).format(at);
+  if (day(at) === day(now)) return `aujourd'hui à ${hm}`;
+  return `${new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long' }).format(at)} à ${hm}`;
+}
 
 /** Que faire maintenant d'une PR suivie par la politique (fusion automatique, ou relecture seule) ? */
 export function autoMergeDecision(input: AutoMergeInput): AutoMergeDecision {
@@ -185,7 +193,7 @@ export function autoMergeDecision(input: AutoMergeInput): AutoMergeDecision {
       const vetoable = input.riskLevel != null && input.vetoMaxLevel != null && input.riskLevel <= input.vetoMaxLevel && !input.vetoSuspended && !veto?.blocked;
       if (!vetoable) return { action: 'approval', level: input.riskLevel ?? null, reviewSessionId: approved.sessionId };
       if (!veto?.until) return { action: 'announce', level: input.riskLevel!, reviewSessionId: approved.sessionId };
-      if ((input.now ?? new Date()) < veto.until) return { action: 'wait', reason: `délai d'opposition jusqu'à ${veto.until.toISOString()}` };
+      if ((input.now ?? new Date()) < veto.until) return { action: 'wait', reason: `part ${parisTime(veto.until)} sauf objection`, until: veto.until };
     }
     return { action: 'merge', reviewSessionId: approved.sessionId };
   }
