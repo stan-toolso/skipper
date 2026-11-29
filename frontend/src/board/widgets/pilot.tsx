@@ -14,7 +14,7 @@ import type { Layout } from '../types';
  * référence, période). Les composants de dessin restent dans components/TaskDashboard.tsx.
  */
 
-/** Agencement par défaut, copie de backend/src/cockpit/defaults.ts : sert à la vue pilotage sans projet (tous les projets), non modifiable. */
+/** Agencement par défaut, copie de backend/src/board/defaults.ts : sert à la vue pilotage sans projet (tous les projets), non modifiable. */
 export const DEFAULT_TASKS_LAYOUT: Layout = {
   v: 1,
   blocks: [

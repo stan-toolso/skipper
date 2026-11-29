@@ -1,6 +1,6 @@
--- ---- Cockpit configurable : pages personnalisées et onglets d'un projet -------------------------------------------------
+-- ---- Tableaux de bord configurables : pages personnalisées et onglets d'un projet -------------------------------------------------
 -- Une page personnalisée est un onglet de plus dans l'en-tête du projet (/projects/<id>/p/<slug>), dont le contenu est
--- l'agencement de la portée project:<id>:page:<slug> (cockpit_layouts). `projects.tabs` garde les onglets natifs masqués
+-- l'agencement de la portée project:<id>:page:<slug> (board_layouts). `projects.tabs` garde les onglets natifs masqués
 -- et l'ordre des onglets ({ "hidden": [...], "order": [...] }). Additif (bleu/vert) : l'ancienne instance ignore les deux.
 CREATE TABLE project_pages (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),

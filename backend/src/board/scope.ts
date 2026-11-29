@@ -12,7 +12,7 @@ const PATTERNS: { kind: ScopeKind; re: RegExp }[] = [
   { kind: 'agent', re: new RegExp(`^agent:(${UUID})$`) },
 ];
 
-/** Portées composables aujourd'hui ; les autres sont réservées (voir docs/conception/cockpit-configurable.md). */
+/** Portées composables aujourd'hui ; les autres sont réservées (voir docs/conception/board-configurable.md). */
 export const SUPPORTED_SCOPE_KINDS: ScopeKind[] = ['home', 'project', 'tasks', 'agent', 'page'];
 
 /**

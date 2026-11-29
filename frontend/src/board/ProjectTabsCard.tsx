@@ -4,7 +4,7 @@ import { Button, Card, Form, Spinner } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import { useDialogs } from '../components/Dialogs';
 import { WORK_TABS as TABS } from '../components/ProjectHeader';
-import { CREATE_PROJECT_PAGE, DELETE_PROJECT_PAGE, PROJECT_TABS, UPDATE_PROJECT_PAGE, UPDATE_PROJECT_TABS, type ProjectPageInfo, type ProjectTabsSetting } from '../graphql/cockpit';
+import { CREATE_PROJECT_PAGE, DELETE_PROJECT_PAGE, PROJECT_TABS, UPDATE_PROJECT_PAGE, UPDATE_PROJECT_TABS, type ProjectPageInfo, type ProjectTabsSetting } from '../graphql/board';
 
 const NEVER_HIDDEN = new Set(['overview']);
 const ICONS = ['bi-layout-text-window', 'bi-graph-up', 'bi-bar-chart-line', 'bi-clipboard-data', 'bi-people', 'bi-rocket-takeoff', 'bi-bug', 'bi-globe', 'bi-star', 'bi-journal-richtext', 'bi-kanban', 'bi-megaphone'];
@@ -13,7 +13,7 @@ const REFETCH = ['ProjectTabs'];
 /**
  * Réglages › « Onglets et pages » : masquer des onglets natifs (sauf le tableau de bord et les réglages), ordonner les
  * onglets (flèches), et gérer les pages personnalisées (créer, renommer, icône, supprimer). Chaque page se compose
- * ensuite sur place avec « Personnaliser » (portée page:<slug>), ou par un agent (outil cockpit).
+ * ensuite sur place avec « Personnaliser » (portée page:<slug>), ou par un agent (outil board).
  */
 export default function ProjectTabsCard({ projectId, canManage }: { projectId: string; canManage: boolean }) {
   const { confirm, prompt, showError } = useDialogs();
@@ -74,7 +74,7 @@ export default function ProjectTabsCard({ projectId, canManage }: { projectId: s
       <Card.Body className="small">
         {loading && !data && <Spinner animation="border" size="sm" />}
         <p className="text-secondary">
-          Choisissez les onglets du projet : masquez ceux qui lui sont inutiles (un projet sans dépôt n’a que faire de Dépôt, Pull requests et Livraisons), ordonnez-les, et ajoutez des <b>pages personnalisées</b>, affichées juste après le tableau de bord : chacune est un onglet de plus, composé de blocs et d’artefacts avec « Personnaliser » ou par un agent (outil <code>cockpit</code>, portée <code>page:&lt;slug&gt;</code>).
+          Choisissez les onglets du projet : masquez ceux qui lui sont inutiles (un projet sans dépôt n’a que faire de Dépôt, Pull requests et Livraisons), ordonnez-les, et ajoutez des <b>pages personnalisées</b>, affichées juste après le tableau de bord : chacune est un onglet de plus, composé de blocs et d’artefacts avec « Personnaliser » ou par un agent (outil <code>board</code>, portée <code>page:&lt;slug&gt;</code>).
         </p>
         <ul className="list-unstyled ck-tabs-list mb-3">
           {ordered.map((k, i) => {

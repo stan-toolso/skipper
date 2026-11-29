@@ -1,4 +1,4 @@
-/* Cockpit configurable : rendu des agencements et mode « Personnaliser » (frontend/src/cockpit). Couleurs par variables --cc-*. */
+/* Tableaux de bord configurables : rendu des agencements et mode « Personnaliser » (frontend/src/board). Couleurs par variables --cc-*. */
 
 /* Les tuiles s'adaptent au nombre de blocs (4 par défaut, 5 avec les pull requests). */
 @media (min-width: 992px) {

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Alert, Button, Form, Modal } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import { useDialogs } from '../components/Dialogs';
-import { PIN_ARTIFACT_TO_COCKPIT, type CockpitLayoutData } from '../graphql/cockpit';
+import { PIN_ARTIFACT_TO_BOARD, type BoardLayoutData } from '../graphql/board';
 import { REGION_LABELS, type Region } from './types';
 
 /**
@@ -16,13 +16,13 @@ export default function PinArtifactModal({ page, onClose }: { page: { id: string
   const [scope, setScope] = useState(page.project ? `project:${page.project.id}` : 'home');
   const [region, setRegion] = useState<Region>('full');
   const [title, setTitle] = useState('');
-  const [done, setDone] = useState<CockpitLayoutData | null>(null);
-  const [pin, { loading }] = useMutation<{ pinArtifactToCockpit: CockpitLayoutData }>(PIN_ARTIFACT_TO_COCKPIT, { refetchQueries: ['CockpitLayout'] });
+  const [done, setDone] = useState<BoardLayoutData | null>(null);
+  const [pin, { loading }] = useMutation<{ pinArtifactToBoard: BoardLayoutData }>(PIN_ARTIFACT_TO_BOARD, { refetchQueries: ['BoardLayout'] });
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
       const res = await pin({ variables: { scope, artifactId: page.id, region, title: title.trim() || null } });
-      if (res.data) setDone(res.data.pinArtifactToCockpit);
+      if (res.data) setDone(res.data.pinArtifactToBoard);
     } catch (err) {
       await showError(err);
     }

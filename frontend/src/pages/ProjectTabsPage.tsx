@@ -2,7 +2,7 @@ import { useParams } from 'react-router-dom';
 import { useQuery } from '@apollo/client';
 import { Alert } from 'react-bootstrap';
 import ProjectHeader, { type ProjectHeaderProject } from '../components/ProjectHeader';
-import ProjectTabsCard from '../cockpit/ProjectTabsCard';
+import ProjectTabsCard from '../board/ProjectTabsCard';
 import PageLoading from '../components/PageLoading';
 import { PROJECT_CONFIG_SHELL } from '../graphql/projectConfig';
 import { useTabTitle } from '../workbench/TabsContext';

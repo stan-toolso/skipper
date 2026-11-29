@@ -1,5 +1,5 @@
 import { AppError } from '../errors.js';
-import { checkGraphqlQuery, checkGraphqlVariables, type GraphqlSourceConfig } from '../cockpit/graphqlSource.js';
+import { checkGraphqlQuery, checkGraphqlVariables, type GraphqlSourceConfig } from '../board/graphqlSource.js';
 
 /**
  * Sources de données d'un artefact « Données » (fonctions pures, testées dans dataSources.test.ts).
@@ -10,7 +10,7 @@ import { checkGraphqlQuery, checkGraphqlVariables, type GraphqlSourceConfig } fr
  * - `script` : un script (node, python, sh) lancé dans l'environnement Docker du projet ; sa sortie standard doit être
  *   du JSON (n'importe quelle forme). Il ne voit aucun identifiant du coffre.
  * - `graphql` : une requête de lecture sur l'API de Skipper, **vivante** : exécutée à la lecture de la page avec les
- *   droits de la personne qui regarde (cockpit/liveSources.ts), jamais rafraîchie ni gardée en base.
+ *   droits de la personne qui regarde (board/liveSources.ts), jamais rafraîchie ni gardée en base.
  * - `agent` : une consigne confiée à une session (au nom du propriétaire de l'artefact, ou d'un agent du projet) à
  *   chaque rafraîchissement ; la session calcule le résultat comme elle l'entend (documents, code du dépôt, coffre…)
  *   et l'écrit avec l'outil `pages.set_data`. Pour les chiffres qu'aucune requête ne sait produire.

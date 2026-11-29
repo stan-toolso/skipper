@@ -10,9 +10,9 @@ import { useAuth } from '../auth/AuthContext';
 import ChatComposer from '../components/ChatComposer';
 import OnboardingBanner from '../components/OnboardingBanner';
 import TaskModal from '../components/TaskModal';
-import CockpitBoard, { CustomizeButton } from '../cockpit/CockpitBoard';
-import type { CockpitContext } from '../cockpit/registry';
-import { useCockpit } from '../cockpit/useCockpit';
+import BoardView, { CustomizeButton } from '../board/BoardView';
+import type { BoardContext } from '../board/registry';
+import { useBoard } from '../board/useBoard';
 import './dashboard.css';
 
 /**
@@ -20,7 +20,7 @@ import './dashboard.css';
  * attente, agents au travail ou en attente d'instructions, tâches à surveiller, consommation
  * du mois — puis une ligne par projet et l'activité récente. Tout vient d'une seule query,
  * rafraîchie régulièrement. Les blocs et leur ordre sont l'agencement « home » de la personne
- * (cockpit configurable : bouton « Personnaliser »).
+ * (tableaux de bord configurables : bouton « Personnaliser »).
  */
 export default function DashboardPage() {
   const { openNewSession } = useSessionLauncher();
@@ -35,8 +35,8 @@ export default function DashboardPage() {
   // Un administrateur de Skipper peut aussi régler l'accueil par défaut de toute la cellule (hérité par qui n'a rien réglé).
   const [scope, setScope] = useState<'home' | 'home:default'>('home');
   const [wantEdit, setWantEdit] = useState(false);
-  const cockpit = useCockpit(d && d.projects.length > 0 ? scope : null);
-  const { data: layoutData, editing, startEdit } = cockpit;
+  const board = useBoard(d && d.projects.length > 0 ? scope : null);
+  const { data: layoutData, editing, startEdit } = board;
   // Édition d'un autre agencement : on change de portée, on attend qu'il soit chargé, puis on ouvre l'édition ; en sortant, retour à « home ».
   useEffect(() => {
     if (wantEdit && layoutData?.scope === scope && !editing) {
@@ -69,7 +69,7 @@ export default function DashboardPage() {
 
   // Projets où l'on peut créer une tâche (pas lecteur), proposés dans la modale de création.
   const writableProjects = d.projects.filter((p) => p.project.myRole !== 'VIEWER' && p.project.myRole !== 'GUEST').map((p) => p.project);
-  const ctx: CockpitContext = { kind: 'home', viewer: user, showCostTile, home: d, project: null, refetch: ['Dashboard'] };
+  const ctx: BoardContext = { kind: 'home', viewer: user, showCostTile, home: d, project: null, refetch: ['Dashboard'] };
 
   return (
     <>
@@ -80,7 +80,7 @@ export default function DashboardPage() {
           <Button size="sm" variant="outline-secondary" className="d-none d-sm-inline-block" onClick={() => refetch()} title="Rafraîchir">
             <i className="bi bi-arrow-clockwise" />
           </Button>
-          {user?.isAdmin && !cockpit.editing ? (
+          {user?.isAdmin && !board.editing ? (
             <Dropdown as={ButtonGroup} size="sm">
               <Button size="sm" variant="outline-secondary" onClick={() => editScope('home')} title="Choisir, ordonner et régler les blocs de votre accueil">
                 <i className="bi bi-sliders me-1" /> Personnaliser
@@ -92,7 +92,7 @@ export default function DashboardPage() {
               </Dropdown.Menu>
             </Dropdown>
           ) : (
-            <CustomizeButton cockpit={cockpit} />
+            <CustomizeButton board={board} />
           )}
           {writableProjects.length > 0 && (
             <Button size="sm" variant="outline-primary" onClick={() => setNewTask(true)} title="Créer une tâche dans l'un de vos projets">
@@ -107,9 +107,9 @@ export default function DashboardPage() {
       {error && <Alert variant="warning" className="py-2 small">Dernier rafraîchissement en échec : {error.message}</Alert>}
       <OnboardingBanner />
 
-      {!cockpit.editing && <ChatComposer withGreeting />}
+      {!board.editing && <ChatComposer withGreeting />}
 
-      {cockpit.layout ? <CockpitBoard cockpit={cockpit} ctx={ctx} scopeLabel={scope === 'home:default' ? "l’accueil par défaut de tout le monde" : 'votre accueil'} /> : cockpit.error ? <Alert variant="danger" className="py-2 small">Agencement indisponible : {cockpit.error}</Alert> : <div className="text-secondary small"><Spinner animation="border" size="sm" /> Agencement…</div>}
+      {board.layout ? <BoardView board={board} ctx={ctx} scopeLabel={scope === 'home:default' ? "l’accueil par défaut de tout le monde" : 'votre accueil'} /> : board.error ? <Alert variant="danger" className="py-2 small">Agencement indisponible : {board.error}</Alert> : <div className="text-secondary small"><Spinner animation="border" size="sm" /> Agencement…</div>}
 
       {newTask && <TaskModal task={null} projectId={writableProjects[0]?.id ?? ''} projects={writableProjects} onClose={() => setNewTask(false)} />}
     </>

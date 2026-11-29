@@ -23,5 +23,5 @@ export function describeSchema(schema: GraphQLSchema, typeName: string | null, l
       const desc = f.description ? ` — ${f.description.replace(/\s+/g, ' ').slice(0, 140)}` : '';
       return `- ${f.name}${args ? `(${args})` : ''}: ${String(f.type)}${desc}`;
     });
-  return [`Champs de lecture (Query), bornes d'une source : ${limits.maxDepth} niveaux, ${limits.maxFields} champs. Détail d'un type : cockpit.schema { type: "Task" }.`, ...lines].join('\n');
+  return [`Champs de lecture (Query), bornes d'une source : ${limits.maxDepth} niveaux, ${limits.maxFields} champs. Détail d'un type : board.schema { type: "Task" }.`, ...lines].join('\n');
 }

@@ -8,15 +8,15 @@ import type { User } from '../users/types.js';
 import { catalogFor } from './catalog.js';
 import { defaultLayout } from './defaults.js';
 import { applyOps, parseLayout } from './layout.js';
-import { cockpitRepository, type LayoutRow } from './repository.js';
+import { boardRepository, type LayoutRow } from './repository.js';
 import { HOME_DEFAULT_KEY, parseScope } from './scope.js';
-import type { Block, CockpitArtifactView, Layout, LayoutVersion, Region, ResolvedLayout, Scope, ScopeKind, WidgetDef } from './types.js';
+import type { Block, BoardArtifactView, Layout, LayoutVersion, Region, ResolvedLayout, Scope, ScopeKind, WidgetDef } from './types.js';
 
 /**
- * Agencements du cockpit : résolution (enregistré, sinon le défaut), enregistrement versionné, réinitialisation,
+ * Agencements des tableaux de bord : résolution (enregistré, sinon le défaut), enregistrement versionné, réinitialisation,
  * historique et restauration, avec les droits de la personne : son accueil n'appartient qu'à elle ; le tableau de bord
  * d'un projet se lit avec le rôle lecteur et se modifie avec le rôle membre. L'interface (mutations GraphQL) et les
- * agents (outil `cockpit`) passent tous par ici.
+ * agents (outil `board`) passent tous par ici.
  */
 
 interface Access {
@@ -108,15 +108,15 @@ async function checkArtifacts(user: User, scope: Scope, layout: Layout): Promise
 /** Accueil d'une personne sans agencement propre : celui que les administrateurs ont réglé pour toute la cellule, s'il existe. */
 async function cellDefault(scope: Scope, user: User): Promise<Layout | null> {
   if (scope.kind !== 'home' || scope.cell) return null;
-  const row = await cockpitRepository.find(parseScope(HOME_DEFAULT_KEY), user.id);
+  const row = await boardRepository.find(parseScope(HOME_DEFAULT_KEY), user.id);
   return row?.layout ? sanitizeLayout(row.layout, 'home') : null;
 }
 
-export const cockpitService = {
+export const boardService = {
   catalog: (kind: ScopeKind): WidgetDef[] => catalogFor(kind),
 
   /** Les artefacts épinglés, tels que la personne les voit (un artefact hors de portée n'est pas révélé). */
-  async artifactsFor(user: User, layout: Layout): Promise<CockpitArtifactView[]> {
+  async artifactsFor(user: User, layout: Layout): Promise<BoardArtifactView[]> {
     const ids = [...new Set(layout.blocks.filter((b): b is Extract<Block, { kind: 'artifact' }> => b.kind === 'artifact').map((b) => b.artifact))];
     return Promise.all(
       ids.map(async (id) => {
@@ -150,20 +150,20 @@ export const cockpitService = {
 
   async resolve(user: User, key: string): Promise<ResolvedLayout> {
     const a = await access(user, key);
-    return resolved(a, await cockpitRepository.find(a.scope, user.id), await cellDefault(a.scope, user));
+    return resolved(a, await boardRepository.find(a.scope, user.id), await cellDefault(a.scope, user));
   },
 
   /** Enregistre une nouvelle version et renvoie l'agencement résolu, avec celui d'avant (pour décrire le changement). */
   async update(user: User, key: string, input: UpdateInput): Promise<{ result: ResolvedLayout; before: Layout }> {
     const a = await access(user, key);
     assertEdit(a);
-    const current = resolved(a, await cockpitRepository.find(a.scope, user.id), await cellDefault(a.scope, user));
+    const current = resolved(a, await boardRepository.find(a.scope, user.id), await cellDefault(a.scope, user));
     let layout: Layout;
     if (input.ops !== undefined && input.ops !== null) layout = applyOps(current.layout, input.ops, a.scope.kind);
     else if (input.layout !== undefined && input.layout !== null) layout = parseLayout(input.layout, a.scope.kind);
     else throw new AppError("Rien à enregistrer : passez l'agencement complet (layout) ou des opérations (ops)", 'VALIDATION');
     const warnings = await checkArtifacts(user, a.scope, layout);
-    const row = await cockpitRepository.save({ scope: a.scope, userId: user.id, layout, snapshot: layout, authorId: user.id, sessionId: input.sessionId ?? null, note: input.note?.trim() || null });
+    const row = await boardRepository.save({ scope: a.scope, userId: user.id, layout, snapshot: layout, authorId: user.id, sessionId: input.sessionId ?? null, note: input.note?.trim() || null });
     return { result: { ...resolved(a, row, await cellDefault(a.scope, user)), warnings }, before: current.layout };
   },
 
@@ -171,28 +171,28 @@ export const cockpitService = {
   async reset(user: User, key: string, sessionId: string | null = null): Promise<ResolvedLayout> {
     const a = await access(user, key);
     assertEdit(a);
-    const existing = await cockpitRepository.find(a.scope, user.id);
+    const existing = await boardRepository.find(a.scope, user.id);
     const fallback = await cellDefault(a.scope, user);
     if (!existing || !existing.layout) return resolved(a, existing, fallback);
-    const row = await cockpitRepository.save({ scope: a.scope, userId: user.id, layout: null, snapshot: fallback ?? defaultLayout(a.scope, { personal: a.personal }), authorId: user.id, sessionId, note: 'Réinitialisation' });
+    const row = await boardRepository.save({ scope: a.scope, userId: user.id, layout: null, snapshot: fallback ?? defaultLayout(a.scope, { personal: a.personal }), authorId: user.id, sessionId, note: 'Réinitialisation' });
     return resolved(a, row, fallback);
   },
 
   async history(user: User, key: string): Promise<LayoutVersion[]> {
     const a = await access(user, key);
-    const row = await cockpitRepository.find(a.scope, user.id);
-    return row ? cockpitRepository.history(row.id) : [];
+    const row = await boardRepository.find(a.scope, user.id);
+    return row ? boardRepository.history(row.id) : [];
   },
 
   /** Remet une ancienne version en tête (nouvelle version, l'historique reste linéaire). */
   async restore(user: User, key: string, version: number, sessionId: string | null = null): Promise<ResolvedLayout> {
     const a = await access(user, key);
     assertEdit(a);
-    const row = await cockpitRepository.find(a.scope, user.id);
-    const old = row ? await cockpitRepository.version(row.id, version) : null;
+    const row = await boardRepository.find(a.scope, user.id);
+    const old = row ? await boardRepository.version(row.id, version) : null;
     if (!old) throw new AppError(`Version ${version} introuvable`, 'NOT_FOUND');
     const layout = sanitizeLayout(old.layout, a.scope.kind);
-    const saved = await cockpitRepository.save({ scope: a.scope, userId: user.id, layout, snapshot: layout, authorId: user.id, sessionId, note: `Restauration de la version ${version}` });
+    const saved = await boardRepository.save({ scope: a.scope, userId: user.id, layout, snapshot: layout, authorId: user.id, sessionId, note: `Restauration de la version ${version}` });
     return resolved(a, saved);
   },
 };

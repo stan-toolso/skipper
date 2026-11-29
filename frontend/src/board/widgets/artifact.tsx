@@ -6,12 +6,12 @@ import { sharedPageUrl } from '../../apollo';
 import { useDialogs } from '../../components/Dialogs';
 import PopMenu, { type MenuItem } from '../../components/PopMenu';
 import { useSessionLauncher } from '../../components/SessionLauncher';
-import type { CockpitArtifactInfo } from '../../graphql/cockpit';
+import type { BoardArtifactInfo } from '../../graphql/board';
 import { REFRESH_SHARED_PAGE_DATA, UPDATE_SHARED_PAGE } from '../../graphql/misc';
 import { timeAgo } from '../../lib/humanize';
 import { refreshLabel } from '../../lib/refreshChoices';
 import { useTheme } from '../../lib/theme';
-import type { CockpitContext } from '../registry';
+import type { BoardContext } from '../registry';
 import type { ArtifactBlock } from '../types';
 
 /**
@@ -43,10 +43,10 @@ const TILE_REFRESH_CHOICES: [number, string][] = [
  * défaut) au survol ; pour qui l'administre, « Rafraîchir » (lance aussi les sessions des sources agent) et le menu de
  * l'intervalle. Le reste (sources, sessions, erreurs) est dans le panneau Données de l'artefact.
  */
-function DataControls({ info }: { info: CockpitArtifactInfo }) {
+function DataControls({ info }: { info: BoardArtifactInfo }) {
   const { showError } = useDialogs();
   const [menuAt, setMenuAt] = useState<{ which: 'info' | 'menu'; top: number; right: number } | null>(null);
-  const refetchQueries = ['CockpitLayout'];
+  const refetchQueries = ['BoardLayout'];
   const [refresh, { loading: refreshingNow }] = useMutation(REFRESH_SHARED_PAGE_DATA, { refetchQueries, onError: (e) => void showError(e) });
   const [update] = useMutation(UPDATE_SHARED_PAGE, { refetchQueries, onError: (e) => void showError(e) });
   const busy = refreshingNow || info.refreshing;
@@ -111,7 +111,7 @@ function DataControls({ info }: { info: CockpitArtifactInfo }) {
   );
 }
 
-export function ArtifactWidget({ block, info, ctx, scope }: { block: ArtifactBlock; info: CockpitArtifactInfo | null | undefined; ctx: CockpitContext; scope: string }) {
+export function ArtifactWidget({ block, info, ctx, scope }: { block: ArtifactBlock; info: BoardArtifactInfo | null | undefined; ctx: BoardContext; scope: string }) {
   const theme = useTheme();
   const navigate = useNavigate();
   const { openNewSession } = useSessionLauncher();

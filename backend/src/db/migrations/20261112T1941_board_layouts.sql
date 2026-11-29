@@ -1,9 +1,9 @@
--- ---- Cockpit configurable : agencements des tableaux de bord --------------------------------------------------------
+-- ---- Tableaux de bord configurables : agencements des tableaux de bord --------------------------------------------------------
 -- Un agencement par portée (« home » d'une personne, tableau de bord d'un projet…) : la liste des blocs (natifs ou
--- artefacts) par région, validée par le serveur (cockpit/layout.ts). `layout` NULL = agencement par défaut (code),
+-- artefacts) par région, validée par le serveur (board/layout.ts). `layout` NULL = agencement par défaut (code),
 -- après une réinitialisation ; la ligne garde alors son compteur de versions. Chaque enregistrement fige la nouvelle
--- version dans cockpit_layout_versions (petits documents) pour l'historique et la restauration.
-CREATE TABLE cockpit_layouts (
+-- version dans board_layout_versions (petits documents) pour l'historique et la restauration.
+CREATE TABLE board_layouts (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   -- 'home' (avec user_id), 'project:<id>', 'project:<id>:tasks', 'agent:<id>', 'project:<id>:page:<slug>'
   scope       text NOT NULL,
@@ -16,12 +16,12 @@ CREATE TABLE cockpit_layouts (
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
 -- Une portée partagée n'a qu'un agencement ; la portée « home » en a un par personne.
-CREATE UNIQUE INDEX cockpit_layouts_shared_idx ON cockpit_layouts (scope) WHERE user_id IS NULL;
-CREATE UNIQUE INDEX cockpit_layouts_user_idx ON cockpit_layouts (scope, user_id) WHERE user_id IS NOT NULL;
-CREATE INDEX cockpit_layouts_project_idx ON cockpit_layouts (project_id);
+CREATE UNIQUE INDEX board_layouts_shared_idx ON board_layouts (scope) WHERE user_id IS NULL;
+CREATE UNIQUE INDEX board_layouts_user_idx ON board_layouts (scope, user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX board_layouts_project_idx ON board_layouts (project_id);
 
-CREATE TABLE cockpit_layout_versions (
-  layout_id   uuid NOT NULL REFERENCES cockpit_layouts (id) ON DELETE CASCADE,
+CREATE TABLE board_layout_versions (
+  layout_id   uuid NOT NULL REFERENCES board_layouts (id) ON DELETE CASCADE,
   version     int  NOT NULL,
   layout      jsonb NOT NULL,
   -- Réinitialisation : la version enregistre l'agencement par défaut du moment.

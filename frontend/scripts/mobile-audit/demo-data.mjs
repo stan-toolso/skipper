@@ -890,23 +890,23 @@ const gitStatus = (a) => {
   };
 };
 
-// ---- Cockpit configurable ---------------------------------------------------------------------------------------
+// ---- Tableaux de bord configurables ---------------------------------------------------------------------------------------
 
 const ckBlock = (widget, region, params) => ({ id: `d-${widget.replace(/[._]/g, '-')}`, kind: 'builtin', widget, region, ...(params ? { params } : {}) });
-const COCKPIT_HOME = { v: 1, blocks: [ckBlock('tile.requests', 'tiles'), ckBlock('tile.agents', 'tiles'), ckBlock('tile.tasks', 'tiles'), ckBlock('tile.usage', 'tiles'), ckBlock('list.todo', 'main'), ckBlock('list.running_sessions', 'main'), ckBlock('list.attention_tasks', 'main'), ckBlock('list.pull_requests', 'main'), ckBlock('usage.card', 'side'), ckBlock('list.activity', 'side'), ckBlock('projects.table', 'full')] };
-const COCKPIT_PROJECT = { v: 1, blocks: [ckBlock('tile.requests', 'tiles'), ckBlock('tile.agents', 'tiles'), ckBlock('tile.tasks', 'tiles'), ckBlock('tile.usage', 'tiles'), ckBlock('tile.pull_requests', 'tiles'), ckBlock('channel', 'main'), ckBlock('list.todo', 'main'), ckBlock('list.team', 'main'), ckBlock('list.attention_tasks', 'main'), ckBlock('tasks.stages', 'side'), ckBlock('tasks.weekly', 'side'), ckBlock('list.upcoming', 'side'), ckBlock('list.activity', 'side'), ckBlock('usage.top_sessions', 'side')] };
-const COCKPIT_TASKS = { v: 1, blocks: [
+const BOARD_HOME = { v: 1, blocks: [ckBlock('tile.requests', 'tiles'), ckBlock('tile.agents', 'tiles'), ckBlock('tile.tasks', 'tiles'), ckBlock('tile.usage', 'tiles'), ckBlock('list.todo', 'main'), ckBlock('list.running_sessions', 'main'), ckBlock('list.attention_tasks', 'main'), ckBlock('list.pull_requests', 'main'), ckBlock('usage.card', 'side'), ckBlock('list.activity', 'side'), ckBlock('projects.table', 'full')] };
+const BOARD_PROJECT = { v: 1, blocks: [ckBlock('tile.requests', 'tiles'), ckBlock('tile.agents', 'tiles'), ckBlock('tile.tasks', 'tiles'), ckBlock('tile.usage', 'tiles'), ckBlock('tile.pull_requests', 'tiles'), ckBlock('channel', 'main'), ckBlock('list.todo', 'main'), ckBlock('list.team', 'main'), ckBlock('list.attention_tasks', 'main'), ckBlock('tasks.stages', 'side'), ckBlock('tasks.weekly', 'side'), ckBlock('list.upcoming', 'side'), ckBlock('list.activity', 'side'), ckBlock('usage.top_sessions', 'side')] };
+const BOARD_TASKS = { v: 1, blocks: [
   ...['open', 'in_progress', 'done_week', 'overdue', 'throughput', 'lead_time', 'cycle_time', 'forecast', 'net_flow'].map((k) => ckBlock(`pilot.tile.${k}`, 'tiles')),
   ...['burnup', 'flow', 'by_priority', 'watchlist', 'next'].map((k) => ckBlock(`pilot.${k}`, 'main')),
   ...['throughput', 'aging', 'by_assignee', 'in_progress', 'done'].map((k) => ckBlock(`pilot.${k}`, 'side')),
 ] };
-const COCKPIT_AGENT = { v: 1, blocks: [ckBlock('agent.tile.active', 'tiles'), ckBlock('agent.tile.sessions', 'tiles'), ckBlock('agent.tile.tasks', 'tiles'), ckBlock('agent.tile.cost', 'tiles'), ckBlock('agent.sessions', 'main'), ckBlock('agent.tasks', 'side')] };
-const COCKPIT_PERSONAL = { v: 1, blocks: [ckBlock('tile.requests', 'tiles'), ckBlock('tile.agents', 'tiles'), ckBlock('tile.tasks', 'tiles'), ckBlock('tile.usage', 'tiles'), ckBlock('list.todo', 'main'), ckBlock('list.attention_tasks', 'main'), ckBlock('tasks.stages', 'side'), ckBlock('list.upcoming', 'side'), ckBlock('list.activity', 'side'), ckBlock('usage.top_sessions', 'side')] };
-const ckParam = (key, label, type, extra = {}) => ({ __typename: 'CockpitWidgetParam', key, label, type, description: null, min: null, max: null, options: null, default: null, ...extra });
+const BOARD_AGENT = { v: 1, blocks: [ckBlock('agent.tile.active', 'tiles'), ckBlock('agent.tile.sessions', 'tiles'), ckBlock('agent.tile.tasks', 'tiles'), ckBlock('agent.tile.cost', 'tiles'), ckBlock('agent.sessions', 'main'), ckBlock('agent.tasks', 'side')] };
+const BOARD_PERSONAL = { v: 1, blocks: [ckBlock('tile.requests', 'tiles'), ckBlock('tile.agents', 'tiles'), ckBlock('tile.tasks', 'tiles'), ckBlock('tile.usage', 'tiles'), ckBlock('list.todo', 'main'), ckBlock('list.attention_tasks', 'main'), ckBlock('tasks.stages', 'side'), ckBlock('list.upcoming', 'side'), ckBlock('list.activity', 'side'), ckBlock('usage.top_sessions', 'side')] };
+const ckParam = (key, label, type, extra = {}) => ({ __typename: 'BoardWidgetParam', key, label, type, description: null, min: null, max: null, options: null, default: null, ...extra });
 const ckLimit = (d, max = 20) => ckParam('limit', 'Nombre de lignes', 'int', { min: 1, max, default: d });
 const ckTags = ckParam('tags', 'Étiquettes', 'tags', { description: 'Ne garder que les tâches portant une de ces étiquettes' });
-const ckWidget = (key, label, description, scopes, region, regions, singleton, params = []) => ({ __typename: 'CockpitWidget', key, label, description, scopes, region, regions, singleton, params });
-const COCKPIT_CATALOG = [
+const ckWidget = (key, label, description, scopes, region, regions, singleton, params = []) => ({ __typename: 'BoardWidget', key, label, description, scopes, region, regions, singleton, params });
+const BOARD_CATALOG = [
   ckWidget('tile.requests', 'Demandes en attente', 'Demandes des agents qui attendent une réponse.', ['home', 'project'], 'tiles', ['tiles'], true),
   ckWidget('tile.agents', 'Agents au travail', 'Sessions au travail et en attente.', ['home', 'project'], 'tiles', ['tiles'], true),
   ckWidget('tile.tasks', 'Tâches ouvertes', 'Tâches à faire et en cours, retards.', ['home', 'project'], 'tiles', ['tiles'], true),
@@ -930,25 +930,25 @@ const COCKPIT_CATALOG = [
   ...[['burnup', 'Avancement cumulé', 'main'], ['throughput', 'Flux par semaine', 'side'], ['flow', 'Flux cumulé', 'main'], ['aging', 'Vieillissement des tâches en cours', 'side'], ['by_priority', 'Ouvertes par priorité', 'main'], ['by_assignee', 'Charge par responsable', 'side'], ['watchlist', 'À surveiller', 'main'], ['in_progress', 'En cours', 'side'], ['next', 'Prochaines à lancer', 'main'], ['done', 'Terminées récemment', 'side']].map(([k, l, r]) => ckWidget(`pilot.${k}`, l, `Bloc « ${l} » du pilotage.`, ['tasks'], r, ['main', 'side', 'full'], true, k === 'watchlist' || k === 'in_progress' || k === 'next' || k === 'done' ? [ckLimit(10, 30)] : [])),
   ...[['tile.active', 'Sessions en cours', 'tiles'], ['tile.sessions', 'Sessions au total', 'tiles'], ['tile.tasks', 'Tâches touchées', 'tiles'], ['tile.cost', 'Consommation', 'tiles'], ['sessions', 'Sessions', 'main'], ['tasks', 'Tâches', 'side']].map(([k, l, r]) => ckWidget(`agent.${k}`, l, `Bloc « ${l} » de la fiche d’un agent.`, ['agent'], r, r === 'tiles' ? ['tiles'] : ['main', 'side', 'full'], true, r === 'tiles' ? [] : [ckLimit(20, 50)])),
 ];
-const cockpitState = { layouts: new Map(), versions: [] };
+const boardState = { layouts: new Map(), versions: [] };
 // Le tableau de bord du site a une tuile artefact (CA projeté du mois) après les tuiles natives.
-cockpitState.layouts.set('project:p-site', { layout: { v: 1, blocks: [...COCKPIT_PROJECT.blocks.filter((b) => b.region === 'tiles'), { id: 'd-ca', kind: 'artifact', artifact: 'page-data-ca', region: 'tiles', title: 'CA projeté du mois' }, ...COCKPIT_PROJECT.blocks.filter((b) => b.region !== 'tiles')] }, version: 1 });
+boardState.layouts.set('project:p-site', { layout: { v: 1, blocks: [...BOARD_PROJECT.blocks.filter((b) => b.region === 'tiles'), { id: 'd-ca', kind: 'artifact', artifact: 'page-data-ca', region: 'tiles', title: 'CA projeté du mois' }, ...BOARD_PROJECT.blocks.filter((b) => b.region !== 'tiles')] }, version: 1 });
 const projectPagesDemo = [{ __typename: 'ProjectPage', id: 'pp-1', projectId: 'p-site', slug: 'reporting', title: 'Reporting', icon: 'bi-graph-up', position: 0, createdAt: ago(60 * 24 * 3) }];
 const projectTabsDemo = new Map([['p-site', { hidden: ['workflows'], order: [] }]]);
-const cockpitKind = (scope) => (scope.startsWith('home') ? 'home' : scope.endsWith(':tasks') ? 'tasks' : scope.startsWith('agent:') ? 'agent' : scope.includes(':page:') ? 'page' : 'project');
-const cockpitDefault = (scope) => { const k = cockpitKind(scope); return k === 'home' ? COCKPIT_HOME : k === 'tasks' ? COCKPIT_TASKS : k === 'agent' ? COCKPIT_AGENT : k === 'page' ? { v: 1, blocks: [] } : byId(allProjects, scope.replace(/^project:/, ''))?.isPersonal ? COCKPIT_PERSONAL : COCKPIT_PROJECT; };
-const cockpitLayout = (scope) => {
-  const st = cockpitState.layouts.get(scope);
-  const kind = cockpitKind(scope);
+const boardKind = (scope) => (scope.startsWith('home') ? 'home' : scope.endsWith(':tasks') ? 'tasks' : scope.startsWith('agent:') ? 'agent' : scope.includes(':page:') ? 'page' : 'project');
+const boardDefault = (scope) => { const k = boardKind(scope); return k === 'home' ? BOARD_HOME : k === 'tasks' ? BOARD_TASKS : k === 'agent' ? BOARD_AGENT : k === 'page' ? { v: 1, blocks: [] } : byId(allProjects, scope.replace(/^project:/, ''))?.isPersonal ? BOARD_PERSONAL : BOARD_PROJECT; };
+const boardLayout = (scope) => {
+  const st = boardState.layouts.get(scope);
+  const kind = boardKind(scope);
   return {
-    __typename: 'CockpitLayout', scope, kind, projectId: kind === 'project' || kind === 'tasks' || kind === 'page' ? scope.replace(/^project:/, '').replace(/:tasks$/, '').replace(/:page:.*$/, '') : null,
-    layout: st?.layout ?? cockpitDefault(scope), version: st?.version ?? 0, isDefault: !st?.layout, canEdit: true,
-    updatedAt: st ? ago(0) : null, updatedBy: st ? U.me : null, catalog: COCKPIT_CATALOG.filter((w) => w.scopes.includes(kind === 'page' ? 'project' : kind)),
-    artifacts: (st?.layout ?? cockpitDefault(scope)).blocks.filter((b) => b.kind === 'artifact').map((b) => {
+    __typename: 'BoardLayout', scope, kind, projectId: kind === 'project' || kind === 'tasks' || kind === 'page' ? scope.replace(/^project:/, '').replace(/:tasks$/, '').replace(/:page:.*$/, '') : null,
+    layout: st?.layout ?? boardDefault(scope), version: st?.version ?? 0, isDefault: !st?.layout, canEdit: true,
+    updatedAt: st ? ago(0) : null, updatedBy: st ? U.me : null, catalog: BOARD_CATALOG.filter((w) => w.scopes.includes(kind === 'page' ? 'project' : kind)),
+    artifacts: (st?.layout ?? boardDefault(scope)).blocks.filter((b) => b.kind === 'artifact').map((b) => {
       const pg = sharedPagesDemo.find((x) => x.id === b.artifact);
       return pg
-        ? { __typename: 'CockpitArtifact', id: pg.id, viewable: true, title: pg.title, kind: pg.kind, version: pg.version, dataRefreshedAt: pg.dataRefreshedAt, linkAccess: pg.linkAccess, projectAccess: pg.projectAccess, owner: pg.owner, canManage: pg.owner === U.me, refreshMinutes: pg.refreshMinutes ?? null, refreshing: false, failingSources: (pg.sources ?? []).filter((s) => s.status === 'error' || s.status === 'skipped').length }
-        : { __typename: 'CockpitArtifact', id: b.artifact, viewable: false, title: null, kind: null, version: null, dataRefreshedAt: null, linkAccess: null, projectAccess: null, owner: null, canManage: false, refreshMinutes: null, refreshing: false, failingSources: 0 };
+        ? { __typename: 'BoardArtifact', id: pg.id, viewable: true, title: pg.title, kind: pg.kind, version: pg.version, dataRefreshedAt: pg.dataRefreshedAt, linkAccess: pg.linkAccess, projectAccess: pg.projectAccess, owner: pg.owner, canManage: pg.owner === U.me, refreshMinutes: pg.refreshMinutes ?? null, refreshing: false, failingSources: (pg.sources ?? []).filter((s) => s.status === 'error' || s.status === 'skipped').length }
+        : { __typename: 'BoardArtifact', id: b.artifact, viewable: false, title: null, kind: null, version: null, dataRefreshedAt: null, linkAccess: null, projectAccess: null, owner: null, canManage: false, refreshMinutes: null, refreshing: false, failingSources: 0 };
     }),
     warnings: st?.warnings ?? [],
   };
@@ -1145,7 +1145,7 @@ export const demoRoot = {
   unreadNotificationCount: () => notifications.filter((n) => !n.readAt).length,
   dashboard,
   projectDashboard: (a) => projectDashboard(a.id),
-  // Cockpit configurable : agencements par défaut (copie de backend/src/cockpit/defaults.ts) et catalogue abrégé.
+  // Tableaux de bord configurables : agencements par défaut (copie de backend/src/board/defaults.ts) et catalogue abrégé.
   createProjectPage: (a) => {
     const slug = (a.slug || a.title).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'page';
     const page = { __typename: 'ProjectPage', id: `pp-${projectPagesDemo.length + 1}`, projectId: a.projectId, slug, title: a.title, icon: a.icon ?? null, position: projectPagesDemo.length, createdAt: ago(0) };
@@ -1166,36 +1166,36 @@ export const demoRoot = {
     projectTabsDemo.set(a.projectId, a.tabs);
     return byId(allProjects, a.projectId);
   },
-  cockpitLayout: (a) => cockpitLayout(a.scope),
-  cockpitLayoutHistory: (a) => cockpitState.versions.filter((v) => v.scope === a.scope).map(({ scope: _s, ...v }) => v).reverse(),
-  updateCockpitLayout: (a) => {
-    const v = (cockpitState.layouts.get(a.scope)?.version ?? 0) + 1;
-    cockpitState.layouts.set(a.scope, { layout: a.layout, version: v });
-    cockpitState.versions.push({ __typename: 'CockpitLayoutVersion', scope: a.scope, version: v, layout: a.layout, reset: false, author: U.me, sessionId: null, note: a.note ?? null, createdAt: ago(0) });
-    return cockpitLayout(a.scope);
+  boardLayout: (a) => boardLayout(a.scope),
+  boardLayoutHistory: (a) => boardState.versions.filter((v) => v.scope === a.scope).map(({ scope: _s, ...v }) => v).reverse(),
+  updateBoardLayout: (a) => {
+    const v = (boardState.layouts.get(a.scope)?.version ?? 0) + 1;
+    boardState.layouts.set(a.scope, { layout: a.layout, version: v });
+    boardState.versions.push({ __typename: 'BoardLayoutVersion', scope: a.scope, version: v, layout: a.layout, reset: false, author: U.me, sessionId: null, note: a.note ?? null, createdAt: ago(0) });
+    return boardLayout(a.scope);
   },
-  resetCockpitLayout: (a) => {
-    const v = (cockpitState.layouts.get(a.scope)?.version ?? 0) + 1;
-    cockpitState.layouts.set(a.scope, { layout: null, version: v });
-    cockpitState.versions.push({ __typename: 'CockpitLayoutVersion', scope: a.scope, version: v, layout: cockpitDefault(a.scope), reset: true, author: U.me, sessionId: null, note: null, createdAt: ago(0) });
-    return cockpitLayout(a.scope);
+  resetBoardLayout: (a) => {
+    const v = (boardState.layouts.get(a.scope)?.version ?? 0) + 1;
+    boardState.layouts.set(a.scope, { layout: null, version: v });
+    boardState.versions.push({ __typename: 'BoardLayoutVersion', scope: a.scope, version: v, layout: boardDefault(a.scope), reset: true, author: U.me, sessionId: null, note: null, createdAt: ago(0) });
+    return boardLayout(a.scope);
   },
-  pinArtifactToCockpit: (a) => {
-    const cur = cockpitState.layouts.get(a.scope)?.layout ?? cockpitDefault(a.scope);
+  pinArtifactToBoard: (a) => {
+    const cur = boardState.layouts.get(a.scope)?.layout ?? boardDefault(a.scope);
     const pg = sharedPagesDemo.find((x) => x.id === a.artifactId);
-    const layout = { v: 1, blocks: [...cur.blocks, { id: `b${cockpitState.versions.length + 1}`, kind: 'artifact', artifact: a.artifactId, region: a.region ?? 'full', ...(a.title ? { title: a.title } : {}) }] };
-    const v = (cockpitState.layouts.get(a.scope)?.version ?? 0) + 1;
+    const layout = { v: 1, blocks: [...cur.blocks, { id: `b${boardState.versions.length + 1}`, kind: 'artifact', artifact: a.artifactId, region: a.region ?? 'full', ...(a.title ? { title: a.title } : {}) }] };
+    const v = (boardState.layouts.get(a.scope)?.version ?? 0) + 1;
     const warnings = a.scope !== 'home' && pg && !pg.linkAccess && !pg.projectAccess ? [`« ${pg.title} » n'est ouvert ni aux membres du projet ni par le lien : les autres membres ne le verront pas.`] : [];
-    cockpitState.layouts.set(a.scope, { layout, version: v, warnings });
-    cockpitState.versions.push({ __typename: 'CockpitLayoutVersion', scope: a.scope, version: v, layout, reset: false, author: U.me, sessionId: null, note: 'Artefact épinglé', createdAt: ago(0) });
-    return cockpitLayout(a.scope);
+    boardState.layouts.set(a.scope, { layout, version: v, warnings });
+    boardState.versions.push({ __typename: 'BoardLayoutVersion', scope: a.scope, version: v, layout, reset: false, author: U.me, sessionId: null, note: 'Artefact épinglé', createdAt: ago(0) });
+    return boardLayout(a.scope);
   },
-  restoreCockpitLayout: (a) => {
-    const old = cockpitState.versions.find((v) => v.scope === a.scope && v.version === a.version);
-    const v = (cockpitState.layouts.get(a.scope)?.version ?? 0) + 1;
-    cockpitState.layouts.set(a.scope, { layout: old?.layout ?? null, version: v });
-    cockpitState.versions.push({ __typename: 'CockpitLayoutVersion', scope: a.scope, version: v, layout: old?.layout ?? cockpitDefault(a.scope), reset: false, author: U.me, sessionId: null, note: `Restauration de la version ${a.version}`, createdAt: ago(0) });
-    return cockpitLayout(a.scope);
+  restoreBoardLayout: (a) => {
+    const old = boardState.versions.find((v) => v.scope === a.scope && v.version === a.version);
+    const v = (boardState.layouts.get(a.scope)?.version ?? 0) + 1;
+    boardState.layouts.set(a.scope, { layout: old?.layout ?? null, version: v });
+    boardState.versions.push({ __typename: 'BoardLayoutVersion', scope: a.scope, version: v, layout: old?.layout ?? boardDefault(a.scope), reset: false, author: U.me, sessionId: null, note: `Restauration de la version ${a.version}`, createdAt: ago(0) });
+    return boardLayout(a.scope);
   },
   inbox: () => ({
     __typename: 'Inbox', generatedAt: new Date().toISOString(), counts: inboxCounts(), requests: pending(),

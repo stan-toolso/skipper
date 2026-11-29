@@ -2,26 +2,26 @@ import { useState } from 'react';
 import { Alert, Button, Col, Row } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import { timeAgo } from '../lib/humanize';
-import { AddBlockModal, BlockSettingsModal, HistoryModal } from './CockpitEditor';
-import { WIDGETS, type CockpitContext } from './registry';
+import { AddBlockModal, BlockSettingsModal, HistoryModal } from './BoardEditor';
+import { WIDGETS, type BoardContext } from './registry';
 import { ArtifactWidget } from './widgets/artifact';
 import { REGIONS, REGION_LABELS, addBlock, blocksOf, moveBlock, patchBlock, removeBlock, setBlockRegion, type Block, type Layout, type Region, type WidgetDef } from './types';
-import type { CockpitState } from './useCockpit';
-import './cockpit.css';
+import type { BoardState } from './useBoard';
+import './board.css';
 
 /**
  * Rend un agencement : la rangée de tuiles, les deux colonnes, puis les blocs en pleine largeur. En mode
  * « Personnaliser », chaque bloc porte une barre (titre, région, monter / descendre, réglages, retirer), chaque région
  * une zone « Ajouter un bloc », et une barre d'édition flotte en haut (réinitialiser, historique, annuler, enregistrer).
  */
-export default function CockpitBoard({ cockpit, ctx, scopeLabel, columns = [7, 5] }: { cockpit: CockpitState; ctx: CockpitContext; scopeLabel: string; columns?: [number, number] }) {
-  const { layout, editing, catalog } = cockpit;
+export default function BoardView({ board, ctx, scopeLabel, columns = [7, 5] }: { board: BoardState; ctx: BoardContext; scopeLabel: string; columns?: [number, number] }) {
+  const { layout, editing, catalog } = board;
   const [adding, setAdding] = useState<Region | null>(null);
   const [settings, setSettings] = useState<Block | null>(null);
   const [history, setHistory] = useState(false);
   if (!layout) return null;
-  const warnings = cockpit.warnings;
-  const change = (next: Layout) => cockpit.setDraft(next);
+  const warnings = board.warnings;
+  const change = (next: Layout) => board.setDraft(next);
   const defs = new Map(catalog.map((w) => [w.key, w]));
 
   const renderBlock = (block: Block) => {
@@ -29,7 +29,7 @@ export default function CockpitBoard({ cockpit, ctx, scopeLabel, columns = [7, 5
     const available = block.kind === 'builtin' ? (entry ? !entry.available || entry.available(ctx) : false) : true;
     if (!editing && !available) return null;
     let body: React.ReactNode;
-    if (block.kind === 'artifact') body = <ArtifactWidget block={block} info={cockpit.data?.artifacts.find((a) => a.id === block.artifact)} ctx={ctx} scope={cockpit.data?.scope ?? ''} />;
+    if (block.kind === 'artifact') body = <ArtifactWidget block={block} info={board.data?.artifacts.find((a) => a.id === block.artifact)} ctx={ctx} scope={board.data?.scope ?? ''} />;
     else if (!entry) body = <div className="ck-unknown">Bloc « {block.widget} » inconnu de cette version de l’interface (rechargez la page).</div>;
     else if (!available) body = <div className="ck-unavailable">{defs.get(block.widget)?.label ?? block.widget} : rien à montrer ici pour vous (masqué hors édition).</div>;
     else {
@@ -95,32 +95,32 @@ export default function CockpitBoard({ cockpit, ctx, scopeLabel, columns = [7, 5
             <Button size="sm" variant="outline-secondary" onClick={() => setHistory(true)} title="Versions précédentes de cet agencement">
               <i className="bi bi-clock-history me-1" />Historique
             </Button>
-            <Button size="sm" variant="outline-secondary" onClick={() => void cockpit.reset()} disabled={cockpit.data?.isDefault && !cockpit.dirty} title="Revenir à l’agencement par défaut de Skipper">
+            <Button size="sm" variant="outline-secondary" onClick={() => void board.reset()} disabled={board.data?.isDefault && !board.dirty} title="Revenir à l’agencement par défaut de Skipper">
               Réinitialiser
             </Button>
-            <Button size="sm" variant="outline-secondary" onClick={cockpit.cancel}>Annuler</Button>
-            <Button size="sm" variant="primary" disabled={!cockpit.dirty || cockpit.saving} onClick={() => void cockpit.save()}>
+            <Button size="sm" variant="outline-secondary" onClick={board.cancel}>Annuler</Button>
+            <Button size="sm" variant="primary" disabled={!board.dirty || board.saving} onClick={() => void board.save()}>
               <i className="bi bi-check-lg me-1" />Enregistrer
             </Button>
           </div>
         </div>
       )}
       {warnings.length > 0 && (
-        <Alert variant="warning" className="py-2 small" dismissible onClose={cockpit.clearWarnings}>
+        <Alert variant="warning" className="py-2 small" dismissible onClose={board.clearWarnings}>
           {warnings.map((w) => (
             <div key={w}>{w}</div>
           ))}
         </Alert>
       )}
-      {!editing && cockpit.changedElsewhere && (
+      {!editing && board.changedElsewhere && (
         <div className="ck-updated">
           <i className="bi bi-info-circle" />
           <span>
-            Tableau de bord mis à jour {cockpit.changedElsewhere.updatedAt ? timeAgo(cockpit.changedElsewhere.updatedAt) : ''} par {cockpit.changedElsewhere.updatedBy?.name ?? 'quelqu’un'}
-            {cockpit.changedElsewhere.updatedBy?.id && <> (<Link to={`/projects/${cockpit.changedElsewhere.projectId ?? ''}/audit`}>journal</Link>)</>}.
+            Tableau de bord mis à jour {board.changedElsewhere.updatedAt ? timeAgo(board.changedElsewhere.updatedAt) : ''} par {board.changedElsewhere.updatedBy?.name ?? 'quelqu’un'}
+            {board.changedElsewhere.updatedBy?.id && <> (<Link to={`/projects/${board.changedElsewhere.projectId ?? ''}/audit`}>journal</Link>)</>}.
           </span>
           <button type="button" className="btn btn-link btn-sm p-0" onClick={() => setHistory(true)}>Voir les changements</button>
-          <button type="button" className="btn btn-link btn-sm p-0 text-secondary" onClick={cockpit.acknowledge}>Fermer</button>
+          <button type="button" className="btn btn-link btn-sm p-0 text-secondary" onClick={board.acknowledge}>Fermer</button>
         </div>
       )}
 
@@ -159,7 +159,7 @@ export default function CockpitBoard({ cockpit, ctx, scopeLabel, columns = [7, 5
           catalog={catalog}
           layout={layout}
           ctx={ctx}
-          scope={cockpit.data?.scope ?? ''}
+          scope={board.data?.scope ?? ''}
           onClose={() => setAdding(null)}
           onAdd={(block) => {
             change(addBlock(layout, block));
@@ -178,17 +178,17 @@ export default function CockpitBoard({ cockpit, ctx, scopeLabel, columns = [7, 5
           }}
         />
       )}
-      {history && cockpit.data && <HistoryModal scope={cockpit.data.scope} canEdit={cockpit.canEdit} onRestore={(v) => void cockpit.restore(v).then(() => setHistory(false))} onClose={() => setHistory(false)} />}
+      {history && board.data && <HistoryModal scope={board.data.scope} canEdit={board.canEdit} onRestore={(v) => void board.restore(v).then(() => setHistory(false))} onClose={() => setHistory(false)} />}
     </div>
   );
 }
 
 /** Bouton « Personnaliser » des en-têtes de page. */
-export function CustomizeButton({ cockpit, size = 'sm' }: { cockpit: CockpitState; size?: 'sm' }) {
-  if (!cockpit.canEdit || !cockpit.data) return null;
-  if (cockpit.editing) return null;
+export function CustomizeButton({ board, size = 'sm' }: { board: BoardState; size?: 'sm' }) {
+  if (!board.canEdit || !board.data) return null;
+  if (board.editing) return null;
   return (
-    <Button size={size} variant="outline-secondary" onClick={cockpit.startEdit} title="Choisir, ordonner et régler les blocs de ce tableau de bord">
+    <Button size={size} variant="outline-secondary" onClick={board.startEdit} title="Choisir, ordonner et régler les blocs de ce tableau de bord">
       <i className="bi bi-sliders me-1" /> Personnaliser
     </Button>
   );

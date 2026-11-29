@@ -15,7 +15,7 @@ import { AgentSessionsWidget, AgentTasksWidget, AgentTileActiveWidget, AgentTile
 import { PilotAging, PilotBurnup, PilotByAssignee, PilotByPriority, PilotDone, PilotFlow, PilotInProgress, PilotNext, PilotThroughput, PilotTileCycleTime, PilotTileDoneWeek, PilotTileForecast, PilotTileInProgress, PilotTileLeadTime, PilotTileNetFlow, PilotTileOpen, PilotTileOverdue, PilotTileThroughput, PilotWatchlist } from './widgets/pilot';
 
 /**
- * Registre des blocs natifs : la clé du catalogue (backend/src/cockpit/catalog.ts) → son composant. Le serveur décrit
+ * Registre des blocs natifs : la clé du catalogue (backend/src/board/catalog.ts) → son composant. Le serveur décrit
  * chaque bloc (libellé, paramètres, régions) ; l'interface le rend. Une clé que cette version ne connaît pas affiche
  * un bloc « inconnu » (mise à jour bleu/vert, catalogue plus récent que le bundle).
  */
@@ -43,7 +43,7 @@ export interface AgentContext {
   loading: boolean;
 }
 
-export interface CockpitContext {
+export interface BoardContext {
   kind: 'home' | 'project' | 'tasks' | 'agent';
   viewer: User | null;
   /** Les coûts sont montrés (crédits, ou super administrateur). */
@@ -59,19 +59,19 @@ export interface CockpitContext {
 export interface WidgetProps {
   block: BuiltinBlock;
   params: BlockParams;
-  ctx: CockpitContext;
+  ctx: BoardContext;
 }
 
 export interface WidgetEntry {
   component: ComponentType<WidgetProps>;
   /** Le bloc a quelque chose à montrer à cette personne ; sinon il est masqué (et signalé en mode édition). */
-  available?: (ctx: CockpitContext) => boolean;
+  available?: (ctx: BoardContext) => boolean;
 }
 
-const project = (ctx: CockpitContext) => ctx.kind === 'project' && Boolean(ctx.project);
-const cost = (ctx: CockpitContext) => ctx.showCostTile;
-const pilot = (ctx: CockpitContext) => ctx.kind === 'tasks' && Boolean(ctx.tasks);
-const agent = (ctx: CockpitContext) => ctx.kind === 'agent' && Boolean(ctx.agent);
+const project = (ctx: BoardContext) => ctx.kind === 'project' && Boolean(ctx.project);
+const cost = (ctx: BoardContext) => ctx.showCostTile;
+const pilot = (ctx: BoardContext) => ctx.kind === 'tasks' && Boolean(ctx.tasks);
+const agent = (ctx: BoardContext) => ctx.kind === 'agent' && Boolean(ctx.agent);
 
 export const WIDGETS: Record<string, WidgetEntry> = {
   'tile.requests': { component: TileRequestsWidget },

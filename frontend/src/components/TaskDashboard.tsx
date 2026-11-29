@@ -1,9 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthContext';
-import CockpitBoard, { CustomizeButton } from '../cockpit/CockpitBoard';
-import type { CockpitContext } from '../cockpit/registry';
-import { useCockpit } from '../cockpit/useCockpit';
-import { DEFAULT_TASKS_LAYOUT } from '../cockpit/widgets/pilot';
+import BoardView, { CustomizeButton } from '../board/BoardView';
+import type { BoardContext } from '../board/registry';
+import { useBoard } from '../board/useBoard';
+import { DEFAULT_TASKS_LAYOUT } from '../board/widgets/pilot';
 import { Button, ButtonGroup } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import type { Task } from '../graphql/operations';
@@ -55,8 +55,8 @@ export interface TaskDashboardProps {
  * Vue « pilotage » des tâches, pensée pour qui suit l'avancement d'un projet : indicateurs clés, avancement cumulé et
  * prévision de fin du reste à faire, flux créées / terminées par semaine, répartition de la charge, puis ce qui demande
  * un regard (retards, blocages, en cours sans activité), ce qui est en cours, ce qu'il faudrait lancer ensuite et ce qui
- * vient d'être terminé. Les calculs sont dans lib/taskStats.ts ; les blocs dans cockpit/widgets/pilot.tsx, rendus depuis
- * l'agencement de la portée `project:<id>:tasks` (bouton « Personnaliser », outil `cockpit`).
+ * vient d'être terminé. Les calculs sont dans lib/taskStats.ts ; les blocs dans board/widgets/pilot.tsx, rendus depuis
+ * l'agencement de la portée `project:<id>:tasks` (bouton « Personnaliser », outil `board`).
  */
 export default function TaskDashboard({ tasks, showProject, onEdit, onTag, targets, projectId = null }: TaskDashboardProps) {
   const [weeks, setWeeks] = useState(() => {
@@ -80,8 +80,8 @@ export default function TaskDashboard({ tasks, showProject, onEdit, onTag, targe
   const now = useMemo(() => new Date(), [tasks]);
   const stats = useMemo(() => dashboardStats(tasks, now, weeks), [tasks, now, weeks]);
   const { user, costUnit } = useAuth();
-  const cockpit = useCockpit(projectId ? `project:${projectId}:tasks` : null, DEFAULT_TASKS_LAYOUT);
-  const ctx: CockpitContext = { kind: 'tasks', viewer: user, showCostTile: costUnit === 'CREDIT' || Boolean(user?.isSuperAdmin), home: null, project: null, tasks: { tasks, stats, now, weeks, showProject, onEdit, onTag, targets }, refetch: ['Tasks'] };
+  const board = useBoard(projectId ? `project:${projectId}:tasks` : null, DEFAULT_TASKS_LAYOUT);
+  const ctx: BoardContext = { kind: 'tasks', viewer: user, showCostTile: costUnit === 'CREDIT' || Boolean(user?.isSuperAdmin), home: null, project: null, tasks: { tasks, stats, now, weeks, showProject, onEdit, onTag, targets }, refetch: ['Tasks'] };
 
   return (
     <div className="task-dash">
@@ -98,10 +98,10 @@ export default function TaskDashboard({ tasks, showProject, onEdit, onTag, targe
           du {shortDate(stats.buckets[0].start)} à aujourd’hui · {tasks.length} tâche{tasks.length > 1 ? 's' : ''} dans le périmètre filtré
         </span>
         <span className="ms-auto">
-          <CustomizeButton cockpit={cockpit} />
+          <CustomizeButton board={board} />
         </span>
       </div>
-      <CockpitBoard cockpit={cockpit} ctx={ctx} scopeLabel="le pilotage des tâches" columns={[6, 6]} />
+      <BoardView board={board} ctx={ctx} scopeLabel="le pilotage des tâches" columns={[6, 6]} />
     </div>
   );
 }

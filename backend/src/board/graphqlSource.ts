@@ -3,7 +3,7 @@ import { AppError } from '../errors.js';
 
 /**
  * Sources `graphql` des artefacts (pur, testé) : la définition est une requête GraphQL de **lecture** sur l'API de
- * Skipper, exécutée à la lecture de la page avec les droits de la personne qui regarde (cockpit/liveSources.ts). Ici :
+ * Skipper, exécutée à la lecture de la page avec les droits de la personne qui regarde (board/liveSources.ts). Ici :
  * les bornes de la requête (une seule opération `query`, pas d'introspection, profondeur et nombre de champs limités)
  * et les variables modèles (`{{project.id}}`, `{{viewer.id}}`, `{{params.x}}`, `{{now}}`, `{{now-7d}}`…).
  */

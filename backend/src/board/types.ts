@@ -1,7 +1,7 @@
 /**
- * Cockpit configurable : un tableau de bord (accueil d'une personne, tableau de bord d'un projet…) est un agencement
- * de blocs dans des régions fixes. Les blocs sont natifs (composants du cockpit, décrits par le catalogue) ou des
- * artefacts (une page HTML de l'agent dans un cadre). Voir docs/conception/cockpit-configurable.md.
+ * Tableaux de bord configurables : un tableau de bord (accueil d'une personne, tableau de bord d'un projet…) est un agencement
+ * de blocs dans des régions fixes. Les blocs sont natifs (composants de l'interface, décrits par le catalogue) ou des
+ * artefacts (une page HTML de l'agent dans un cadre). Voir docs/conception/board-configurable.md.
  */
 
 /** Régions d'un tableau de bord, dans l'ordre d'affichage (sur mobile : les unes sous les autres). */
@@ -19,7 +19,7 @@ export const REGION_LABELS: Record<Region, string> = {
 export const SCOPE_KINDS = ['home', 'project', 'tasks', 'agent', 'page'] as const;
 export type ScopeKind = (typeof SCOPE_KINDS)[number];
 
-/** Portée analysée (cockpit/scope.ts). */
+/** Portée analysée (board/scope.ts). */
 export interface Scope {
   kind: ScopeKind;
   /** Clé canonique : 'home', 'project:<id>', 'project:<id>:tasks', 'agent:<id>', 'project:<id>:page:<slug>'. */
@@ -116,7 +116,7 @@ export interface ResolvedLayout {
 }
 
 /** Un artefact épinglé, tel que la personne le voit (viewable false : rien d'autre n'est révélé). */
-export interface CockpitArtifactView {
+export interface BoardArtifactView {
   id: string;
   viewable: boolean;
   title: string | null;
@@ -145,7 +145,7 @@ export interface LayoutVersion {
   createdAt: Date;
 }
 
-/** Opérations d'édition d'un agencement (outil `cockpit.update`, mode « Personnaliser »). */
+/** Opérations d'édition d'un agencement (outil `board.update`, mode « Personnaliser »). */
 export type LayoutOp =
   | { op: 'add'; block: Partial<Block> & { kind: 'builtin' | 'artifact' }; index?: number | null }
   | { op: 'remove'; id: string }

@@ -1,9 +1,9 @@
 import type { Region, ScopeKind, WidgetDef, WidgetParam } from './types.js';
 
 /**
- * Catalogue des blocs natifs du cockpit : la description de chaque bloc (clé, portées, régions, paramètres), commune
- * au serveur (validation des agencements, outil `cockpit.get`) et à l'interface (catalogue du mode « Personnaliser »,
- * formulaire des paramètres). Le rendu de chaque bloc vit côté frontend (`frontend/src/cockpit/registry.tsx`) :
+ * Catalogue des blocs natifs des tableaux de bord : la description de chaque bloc (clé, portées, régions, paramètres), commune
+ * au serveur (validation des agencements, outil `board.get`) et à l'interface (catalogue du mode « Personnaliser »,
+ * formulaire des paramètres). Le rendu de chaque bloc vit côté frontend (`frontend/src/board/registry.tsx`) :
  * toute nouvelle clé ici demande son composant là-bas, et inversement.
  */
 
@@ -82,6 +82,6 @@ export function widgetDef(key: string): WidgetDef | null {
 
 /** Les blocs natifs qui ont un sens dans une portée. */
 export function catalogFor(kind: ScopeKind): WidgetDef[] {
-  // `singleton` est facultatif dans les définitions mais non nul dans le schéma GraphQL (CockpitWidget.singleton: Boolean!).
+  // `singleton` est facultatif dans les définitions mais non nul dans le schéma GraphQL (BoardWidget.singleton: Boolean!).
   return WIDGETS.filter((w) => w.scopes.includes(kind)).map((w) => ({ ...w, singleton: Boolean(w.singleton) }));
 }

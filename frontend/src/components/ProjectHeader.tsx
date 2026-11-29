@@ -3,7 +3,7 @@ import { Badge, Button, Nav } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@apollo/client';
 import { PROJECT_UNREAD_MESSAGES } from '../graphql/conversations';
-import { PROJECT_TABS, type ProjectPageInfo, type ProjectTabsSetting } from '../graphql/cockpit';
+import { PROJECT_TABS, type ProjectPageInfo, type ProjectTabsSetting } from '../graphql/board';
 import { effectiveTabs } from '../lib/projectTabs';
 import { usePollingQuery } from '../lib/usePollingQuery';
 import { useSessionLauncher } from './SessionLauncher';

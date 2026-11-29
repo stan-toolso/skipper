@@ -1,6 +1,6 @@
 /**
- * Cockpit configurable : types partagés par l'interface. Miroir de backend/src/cockpit/types.ts (le serveur valide,
- * l'interface rend) ; voir docs/conception/cockpit-configurable.md.
+ * Tableaux de bord configurables : types partagés par l'interface. Miroir de backend/src/board/types.ts (le serveur valide,
+ * l'interface rend) ; voir docs/conception/board-configurable.md.
  */
 
 export const REGIONS = ['tiles', 'main', 'side', 'full'] as const;

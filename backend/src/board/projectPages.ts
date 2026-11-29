@@ -4,7 +4,7 @@ import { AppError } from '../errors.js';
 
 /**
  * Pages personnalisées d'un projet (un onglet de plus dans l'en-tête, dont le contenu est l'agencement de la portée
- * `project:<id>:page:<slug>`) et réglage des onglets natifs (`projects.tabs` : masqués, ordre). Voir dev/cockpit.
+ * `project:<id>:page:<slug>`) et réglage des onglets natifs (`projects.tabs` : masqués, ordre). Voir dev/board.
  */
 export interface ProjectPage {
   id: string;
@@ -132,7 +132,7 @@ export const projectPageRepository = {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query('DELETE FROM cockpit_layouts WHERE scope = $1', [`project:${page.projectId}:page:${page.slug}`]);
+      await client.query('DELETE FROM board_layouts WHERE scope = $1', [`project:${page.projectId}:page:${page.slug}`]);
       await client.query('DELETE FROM project_pages WHERE id = $1', [page.id]);
       await client.query('COMMIT');
     } catch (err) {
