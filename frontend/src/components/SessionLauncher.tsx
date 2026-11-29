@@ -295,6 +295,10 @@ function LaunchModal({ initial, onClose }: LaunchModalProps) {
                       <Button variant="link" size="sm" className="p-0 ms-2 text-secondary align-baseline" onClick={() => setEditBranch(true)} title="Choisir la branche et son point de départ">
                         <i className="bi bi-pencil-square" />
                       </Button>
+                      <div className="mt-1" title="Une tâche = une branche = une pull request : une session qui ne modifie rien (question, analyse) reste une simple session">
+                        <i className="bi bi-check2-square me-1" />
+                        Une tâche sera créée pour cette branche dès que l'agent modifiera un fichier.
+                      </div>
                     </>
                   ) : (
                     <div className="ps-3 border-start">

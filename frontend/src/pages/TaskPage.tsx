@@ -1,7 +1,8 @@
-import { useQuery } from '@apollo/client';
+import { useMutation, useQuery } from '@apollo/client';
 import { useState } from 'react';
 import { Alert, Badge, Button, Card, Col, Row, Table } from 'react-bootstrap';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useDialogs } from '../components/Dialogs';
 import PageLoading from '../components/PageLoading';
 import { PullRequestChip } from '../components/PullRequests';
 import { DeliverButton, TaskQualityDelivery } from '../components/Deliveries';
@@ -15,7 +16,7 @@ import TaskThread from '../components/TaskThread';
 import TaskWakeField from '../components/TaskWake';
 import type { LaunchTarget } from '../components/TaskLaunchModal';
 import TaskModal from '../components/TaskModal';
-import { TASK_LAUNCH_TARGETS, type SessionActivity, type SessionStatus, type Task } from '../graphql/operations';
+import { DISMISS_AUTO_TASK, TASK_LAUNCH_TARGETS, type SessionActivity, type SessionStatus, type Task } from '../graphql/operations';
 import { TASK_PAGE } from '../graphql/tasks';
 import { formatCost, timeAgo } from '../lib/humanize';
 import { usePollingQuery } from '../lib/usePollingQuery';
@@ -69,6 +70,7 @@ export default function TaskPage() {
   const navigate = useNavigate();
   const { data, loading, error } = usePollingQuery<{ task: TaskWithSessions | null }>(TASK_PAGE, { variables: { id }, pollInterval: 5000 });
   const { data: targetsData } = useQuery<{ projects: LaunchTarget[] }>(TASK_LAUNCH_TARGETS);
+  const { confirm, showError } = useDialogs();
   const [editing, setEditing] = useState(false);
   const [registering, setRegistering] = useState(false);
   const task = data?.task;
@@ -77,7 +79,21 @@ export default function TaskPage() {
   const trackedPrs = prData?.pullRequests ?? [];
   useTabTitle(task?.title ?? null);
   const current = task?.sessions.find((s) => s.id === task.session?.id);
-  useGitTarget(task && task.session?.worksession ? { projectId: task.project.id, worksessionId: task.session.worksession.id, label: `${task.project.name} · ${task.session.worksession.branch}` } : null);
+  // Une tâche = une branche : la fiche ouvre le dossier de la tâche (panneau de droite : fichiers, git, aperçu), celui
+  // de sa session en charge, sinon le sien (actif de préférence).
+  const folder = task ? (task.session?.worksession ?? (task.worksession && !task.worksession.archivedAt ? task.worksession : null) ?? task.worksession) : null;
+  useGitTarget(task && folder ? { projectId: task.project.id, worksessionId: folder.id, label: `${task.project.name} · ${folder.branch}` } : null);
+  const [dismissAutoTask, { loading: dismissing }] = useMutation(DISMISS_AUTO_TASK, { refetchQueries: ['Sidebar', 'TaskPage'], onError: (e) => void showError(e) });
+  const dismiss = async () => {
+    if (!task) return;
+    const ok = await confirm({
+      title: "Ce n'est pas une tâche",
+      message: `La tâche « ${task.title} » sera annulée et son dossier de travail détaché : les modifications de la session restent, mais aucune tâche ne sera plus créée d'office pour cette branche.`,
+      confirmLabel: 'Annuler la tâche',
+      danger: true,
+    });
+    if (ok) await dismissAutoTask({ variables: { id: task.id } });
+  };
 
   if (loading && !data) return <PageLoading />;
   if (error) return <Alert variant="danger">Erreur : {error.message}</Alert>;
@@ -116,6 +132,21 @@ export default function TaskPage() {
         </div>
         <TaskActions task={task} target={target} onEdit={() => setEditing(true)} onDeleted={() => navigate(`/projects/${task.project.id}/tasks`)} />
       </div>
+
+      {task.autoCreated && task.status !== 'CANCELLED' && (
+        <Alert variant="light" className="border mt-3 mb-0 py-2 d-flex align-items-center flex-wrap gap-2 small">
+          <span>
+            <i className="bi bi-check2-square me-1 text-secondary" />
+            Tâche créée d'office par Skipper au premier fichier modifié{task.branch ? <> sur la branche <code>{task.branch}</code></> : null}{task.session && task.session.name === task.title ? " : son titre est provisoire (l'agent le précise, ou modifiez-la)." : '.'}
+          </span>
+          {canWrite && task.status !== 'DONE' && (
+            <Button size="sm" variant="outline-secondary" className="ms-auto" disabled={dismissing} onClick={() => void dismiss()} title="Annule la tâche et détache son dossier de travail ; aucune tâche ne sera plus créée d'office pour cette branche">
+              <i className="bi bi-x-circle me-1" />
+              Ce n'est pas une tâche
+            </Button>
+          )}
+        </Alert>
+      )}
 
       <Row className="g-3 mt-1">
         <Col lg={8}>
@@ -218,6 +249,8 @@ export default function TaskPage() {
                       {' par '}
                       <Link to={`/sessions/${task.createdBySession.id}`}>{task.createdBySession.name}</Link>
                     </>
+                  ) : task.autoCreated ? (
+                    ' par Skipper, au premier fichier modifié'
                   ) : task.createdByType === 'agent' ? (
                     ' par un agent'
                   ) : (

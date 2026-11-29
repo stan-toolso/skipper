@@ -976,6 +976,14 @@ export const sessionService = {
   },
 
   /**
+   * Avis de Skipper dans le transcript (événement `system` avec `notice`), affiché à la personne : tâche créée d'office
+   * pour la branche, par exemple. `extra` porte au moins `reason` (le frontend choisit le rendu d'après lui).
+   */
+  async addSystemNotice(id: string, message: string, extra: Record<string, unknown> & { reason: string }): Promise<void> {
+    await emitEvent(id, 'system', { message, notice: true, ...extra });
+  },
+
+  /**
    * Note discrète pour l'agent (changement d'une tâche reliée qui ne s'adresse pas à lui) : elle ne lui ouvre pas de
    * tour ; le provider la remet avec le résultat de ses prochains outils ou avec sa prochaine instruction. Le
    * transcript en garde un événement `task_note`, replié dans l'interface. Sans processus (session terminée, garée),

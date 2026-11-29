@@ -8,10 +8,11 @@ interface Row {
   branch: string;
   label: string | null;
   task_id: string | null;
+  auto_task_opt_out_at?: Date | null;
   archived_at: Date | null;
   created_at: Date;
 }
-const toWorksession = (r: Row): Worksession => ({ id: r.id, projectId: r.project_id, name: r.name, branch: r.branch, label: r.label ?? null, taskId: r.task_id ?? null, archivedAt: r.archived_at ?? null, createdAt: r.created_at });
+const toWorksession = (r: Row): Worksession => ({ id: r.id, projectId: r.project_id, name: r.name, branch: r.branch, label: r.label ?? null, taskId: r.task_id ?? null, autoTaskOptOutAt: r.auto_task_opt_out_at ?? null, archivedAt: r.archived_at ?? null, createdAt: r.created_at });
 
 export type ArchivedFilter = 'exclude' | 'only' | 'all';
 
@@ -53,11 +54,13 @@ export const worksessionRepository = {
     const { rows } = await pool.query<Row>(`SELECT * FROM worksessions WHERE project_id = $1 ${filter} ORDER BY ${order}`, [projectId]);
     return rows.map(toWorksession);
   },
-  async update(id: string, patch: { name?: string; label?: string | null }): Promise<Worksession | null> {
+  async update(id: string, patch: { name?: string; label?: string | null; taskId?: string | null; autoTaskOptOutAt?: Date | null }): Promise<Worksession | null> {
     const sets: string[] = [];
     const params: unknown[] = [id];
     if (patch.name !== undefined) sets.push(`name = $${params.push(patch.name)}`);
     if (patch.label !== undefined) sets.push(`label = $${params.push(patch.label)}`);
+    if (patch.taskId !== undefined) sets.push(`task_id = $${params.push(patch.taskId)}`);
+    if (patch.autoTaskOptOutAt !== undefined) sets.push(`auto_task_opt_out_at = $${params.push(patch.autoTaskOptOutAt)}`);
     if (!sets.length) return this.findById(id);
     const { rows } = await pool.query<Row>(`UPDATE worksessions SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, params);
     return rows[0] ? toWorksession(rows[0]) : null;

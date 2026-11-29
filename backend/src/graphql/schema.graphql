@@ -493,6 +493,10 @@ type Task {
   startedAt: DateTime
   "Passage en annulée, null hors de ce statut."
   cancelledAt: DateTime
+  "Créée d'office par Skipper au premier fichier modifié dans un dossier de travail sans tâche (une tâche = une branche = une pull request) : titre provisoire, à préciser ; « Ce n'est pas une tâche » (dismissAutoTask) l'annule et détache le dossier."
+  autoCreated: Boolean!
+  "Date de cette création d'office ; null pour une tâche créée par une personne ou un agent."
+  autoCreatedAt: DateTime
   "Tâche qualité : livraison à laquelle elle est rattachée (calculé ou corrigé à la main) ; null si aucune."
   qualityDelivery: DeliveryQualityTask
 }
@@ -3802,6 +3806,8 @@ type Mutation {
   markAllNotificationsRead(projectId: ID): Int!
   createTask(input: CreateTaskInput!): Task!
   updateTask(id: ID!, input: UpdateTaskInput!): Task!
+  "« Ce n'est pas une tâche » : annule une tâche créée d'office par Skipper (autoCreated), détache son dossier de travail et sa pull request en préparation ; le dossier ne recevra plus de tâche d'office (ses modifications restent). Membre du projet."
+  dismissAutoTask(id: ID!): Task!
   deleteTask(id: ID!): Boolean!
   "Déplace une tâche dans un autre projet (membre des deux) : sa session et sa branche en sont détachées, ses commentaires et son historique la suivent."
   moveTask(id: ID!, projectId: ID!): Task!

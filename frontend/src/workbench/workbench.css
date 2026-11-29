@@ -1459,3 +1459,14 @@ a.task-mention:hover { background: rgba(var(--cc-accent-rgb), 0.24); color: var(
 /* Ligne courante dans une carte : la carte active a déjà le fond « elevated », la ligne prend la teinte de l'accent
    pour se voir (sinon une ligne survolée paraissait plus sélectionnée qu'elle). */
 .wb-ws .wb-ws-rows .wb-row.active { background: var(--cc-accent-soft); box-shadow: inset 0 0 0 1px rgba(var(--cc-accent-rgb), 0.35); font-weight: 500; }
+
+/* ---- Sidebar par tâche (une tâche = une branche = une PR) ------------------------------------ */
+/* Titres des groupes d'un projet : « Tâches » (en cours ou qui attendent une intervention), puis « Sessions » (sans tâche). */
+.wb-group-title { display: flex; align-items: center; gap: 5px; padding: 7px 8px 2px; font-family: var(--cc-font-mono); font-size: 10px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cc-dimmer); white-space: nowrap; }
+.wb-group-title .bi { font-size: 10px; }
+.wb-group-count { font-family: var(--cc-font-sans); letter-spacing: 0; text-transform: none; }
+/* Carte d'une tâche : le titre de la tâche en tête ; dépliée, ses sessions en lignes ordinaires. */
+.wb-ws-taskcard .wb-ws-rows .wb-session-row .wb-row-label { font-weight: 400; }
+.wb-ws-taskcard .wb-meta-task.task-in_progress .bi { color: var(--cc-purple); }
+/* Onglet « Tâche » de la sous-barre d'un dossier. */
+.wb-task-icon { color: var(--cc-accent); font-size: 11px; }

@@ -626,6 +626,7 @@ export const taskService = {
     const intro = [
       "Le projet dispose d'un tableau de tâches géré avec les outils du serveur MCP `tasks` (list, get, create, update, claim, release, comment, react, people). Quand tu réalises une tâche, passe-la en `in_progress` avec `claim` puis en `done` une fois terminée ; une tâche que tu crées déjà en cours ou terminée (ton propre travail) t'est rattachée d'office, et une session peut être en charge de plusieurs tâches. Si tu découvres du travail à faire plus tard, crée une tâche `todo` plutôt que de le laisser tomber.",
       "Une tâche peut dépendre d'autres tâches du projet (`depends_on` de `create` et `update`) : tant qu'une de ses dépendances n'est pas terminée, elle est bloquée et ne peut pas être prise ni confiée à un agent ; termine d'abord ce qui la bloque.",
+      "Une tâche = une branche = une pull request : dès qu'une session modifie un fichier dans un dossier de travail sans tâche, Skipper crée une tâche « en cours » pour sa branche (titre provisoire : le nom de la session) et la lui confie. Si tu reçois une note « [Tâche créée] », précise son titre et son résumé avec `tasks.update` ; si ton travail relève d'une tâche existante, prends-la avec `claim` avant de modifier des fichiers (ou juste après, en annulant la tâche créée d'office).",
       `Statuts des tâches de ce projet (paramètre \`state\` de \`create\` et \`update\`, qui fixe la catégorie \`status\` ; une catégorie seule prend son statut par défaut) : ${describeStatusesForAgents(statuses)}. Un statut qui attend une personne (« à valider » par exemple) : passe-y la tâche quand ton travail est fait mais doit être vérifié par quelqu'un, plutôt que \`done\`, sauf consigne contraire. Si la vérification ne peut se faire qu'à une date ultérieure (mesure en production, relevé de la semaine), pose aussi une date de réveil (\`wake_at\`, \`wake_note\`) : la tâche reste « en attente » jusque-là au lieu d'apparaître « à traiter ».`,
       THREAD_HINT,
     ].join(' ');
@@ -654,7 +655,7 @@ export const taskService = {
     const others = (await taskRepository.listForSession(sessionId)).filter((t) => !charged.has(t.id) && t.status !== 'cancelled' && t.status !== 'done');
     if (!tasks.length && !others.length) return '';
     const statuses = await statusesByProject([...tasks, ...others].map((t) => t.projectId));
-    const describe = (task: Task) => `${task.id} (« ${task.title} », ${stateText(task, statuses.get(task.projectId))}${statusTagText(task)}, priorité ${priorityLabels[task.priority]}${tagsText(task)})`;
+    const describe = (task: Task) => `${task.id} (« ${task.title} », ${stateText(task, statuses.get(task.projectId))}${statusTagText(task)}, priorité ${priorityLabels[task.priority]}${tagsText(task)}${task.autoCreatedAt ? ' ; créée d’office par Skipper pour ta branche, titre provisoire : précise-le avec `tasks.update` (title, summary)' : ''})`;
     const lines: string[] = [];
     if (tasks.length === 1) {
       lines.push(`Cette session est en charge de la tâche ${describe(tasks[0])} : utilise cet identifiant avec les outils \`tasks\` (\`get\` la lit avec son fil de discussion, \`update\`, \`comment\`, \`react\`).`);

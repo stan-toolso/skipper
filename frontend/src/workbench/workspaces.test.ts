@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WorkspaceIndex, attachedElsewhere, cliSubagentsLabel, ownerGroups, runLabel, scheduleGroups, sessionGroups, sessionTree, subagentsSummary, waitingCommandsHint } from './workspaces';
+import { WorkspaceIndex, attachedElsewhere, cliSubagentsLabel, filesKey, ownerGroups, runLabel, scheduleGroups, sessionGroups, sessionTree, sidebarTaskVisible, subagentsSummary, taskCardRank, waitingCommandsHint } from './workspaces';
 
 const s = (id: string, parent: string | null = null) => ({ id, name: `Session ${id}`, parentSession: parent ? { id: parent } : null });
 
@@ -96,7 +96,7 @@ describe('WorkspaceIndex', () => {
     context: { tokens: null, overThreshold: false },
     owner: null,
     parentSession: parent ? { id: parent } : null,
-    worksession: worksession ? { ...worksession, name: worksession.branch, exists: true, task: null } : null,
+    worksession: worksession ? { ...worksession, name: worksession.branch, exists: true, task: null as { id: string; title: string; status: string } | null } : null,
   });
   const project = (sessions: ReturnType<typeof session>[], terminals: { id: string; name: string; status: 'RUNNING'; worksession: { id: string } | null }[] = []) => ({
     id: 'p',
@@ -158,6 +158,60 @@ describe('WorkspaceIndex', () => {
     const index = new WorkspaceIndex([project([session('a', { id: 'w1', branch: 'x' }), session('b', { id: 'w1', branch: 'x' })], [{ id: 't1', name: 'T1', status: 'RUNNING', worksession: { id: 'w1' } }])]);
     expect(index.get('/sessions/a')!.terminals.map((t) => t.id)).toEqual(['t1']);
     expect(index.get('/sessions/b')!.terminals).toEqual([]);
+  });
+
+  it('un dossier de tâche prend la clé de la tâche (/tasks/:id), son titre, et range sa fiche, sa session et ses fichiers dans le même onglet', () => {
+    const t = { id: 'task1', title: 'Bandeau cookies', status: 'IN_PROGRESS' };
+    const withTask = { ...session('a', { id: 'w1', branch: 'feat/a' }), worksession: { id: 'w1', branch: 'feat/a', name: 'feat-a', exists: true, task: t } };
+    const index = new WorkspaceIndex([project([withTask, session('b', { id: 'w2', branch: 'feat/b' })], [{ id: 't1', name: 'T1', status: 'RUNNING', worksession: { id: 'w1' } }])]);
+    const ws = index.get('/tasks/task1')!;
+    expect(ws).toMatchObject({ key: '/tasks/task1', sessionPath: '/sessions/a', name: 'Bandeau cookies', worksessionId: 'w1', task: t });
+    expect(index.keyOf('/tasks/task1')).toBe('/tasks/task1');
+    expect(index.keyOf('/sessions/a')).toBe('/tasks/task1');
+    expect(index.keyOf('/sessions/a/files/src/x.ts')).toBe('/tasks/task1');
+    expect(index.keyOf('/terminals/t1')).toBe('/tasks/task1');
+    expect(index.keyOf('/tasks/inconnue')).toBeNull();
+    expect(filesKey(ws)).toBe('/sessions/a/files');
+    expect(index.ofProject('p').map((w) => w.key)).toEqual(['/projects/p/files', '/tasks/task1', '/sessions/b']);
+  });
+
+  it('une tâche n’a qu’un onglet : un second dossier actif de la même tâche garde la clé de sa session', () => {
+    const t = { id: 'task1', title: 'Même tâche', status: 'IN_PROGRESS' };
+    const a = { ...session('a', { id: 'w1', branch: 'feat/a' }), worksession: { id: 'w1', branch: 'feat/a', name: 'feat-a', exists: true, task: t } };
+    const b = { ...session('b', { id: 'w2', branch: 'feat/b' }), worksession: { id: 'w2', branch: 'feat/b', name: 'feat-b', exists: true, task: t } };
+    const index = new WorkspaceIndex([project([a, b])]);
+    expect(index.ofProject('p').map((w) => w.key)).toEqual(['/projects/p/files', '/tasks/task1', '/sessions/b']);
+    expect(index.keyOf('/sessions/b')).toBe('/sessions/b');
+  });
+});
+
+describe('tâches dans la sidebar', () => {
+  const s = (status: string, activity: string | null = null, pendingRequestCount = 0) => ({ status, activity, pendingRequestCount }) as never;
+  const ws = (task: Partial<{ status: string; stateAttention: boolean; waitingSince: string | null }> | null, ...sessions: never[]) => ({ task: task ? { id: 't', title: 'T', status: 'IN_PROGRESS', ...task } : null, sessions });
+  const pr = (stage: 'PENDING' | 'DRAFT' | 'TO_MERGE' | 'MERGED' | 'CANCELLED') => ({ stage });
+
+  it('sidebarTaskVisible : en cours ou en attente d’une intervention seulement', () => {
+    expect(sidebarTaskVisible(ws(null, s('RUNNING', 'BUSY')), null)).toBe(false); // pas de tâche
+    expect(sidebarTaskVisible(ws({}, s('COMPLETED')), null)).toBe(true); // en cours sans agent : à traiter
+    expect(sidebarTaskVisible(ws({ waitingSince: '2026-11-29T10:00:00Z' }, s('COMPLETED')), null)).toBe(false); // en attente d'une date
+    expect(sidebarTaskVisible(ws({ waitingSince: '2026-11-29T10:00:00Z' }, s('RUNNING', 'BUSY')), null)).toBe(true); // mais une session tourne
+    expect(sidebarTaskVisible(ws({ status: 'TODO' }, s('COMPLETED')), null)).toBe(false);
+    expect(sidebarTaskVisible(ws({ status: 'TODO' }, s('QUEUED')), null)).toBe(true);
+    expect(sidebarTaskVisible(ws({ status: 'DONE' }, s('COMPLETED')), pr('MERGED'))).toBe(false);
+    expect(sidebarTaskVisible(ws({ status: 'DONE' }, s('COMPLETED')), pr('TO_MERGE'))).toBe(true); // terminée mais à livrer
+    expect(sidebarTaskVisible(ws({ status: 'CANCELLED' }, s('COMPLETED')), pr('PENDING'))).toBe(false);
+    expect(sidebarTaskVisible(ws({ status: 'CANCELLED' }, s('COMPLETED', null, 1)), null)).toBe(true); // une demande attend
+    expect(sidebarTaskVisible(ws({ status: 'DONE' }, s('COMPLETED')), null, { current: true })).toBe(true);
+    expect(sidebarTaskVisible(ws({ status: 'DONE' }, s('COMPLETED')), null, { siblings: [{ sessions: [s('RUNNING', 'IDLE')] }] })).toBe(true);
+  });
+
+  it('taskCardRank : a besoin de vous, au travail, à valider, le reste', () => {
+    expect(taskCardRank(ws({}, s('RUNNING', 'BUSY', 1)), null)).toBe(0);
+    expect(taskCardRank(ws({}, s('RUNNING', 'BUSY')), null)).toBe(1);
+    expect(taskCardRank(ws({ stateAttention: true }, s('COMPLETED')), null)).toBe(2);
+    expect(taskCardRank(ws({}, s('COMPLETED')), pr('TO_MERGE'))).toBe(2);
+    expect(taskCardRank(ws({}, s('COMPLETED')), pr('PENDING'))).toBe(3);
+    expect(taskCardRank(ws({}, s('COMPLETED')), null, [{ sessions: [s('RUNNING', 'BUSY')] }])).toBe(1);
   });
 });
 
