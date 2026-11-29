@@ -50,6 +50,7 @@ const icons: Record<string, string> = {
   'workflow.failed': 'bi-diagram-3',
   'delivery.succeeded': 'bi-rocket-takeoff',
   'delivery.failed': 'bi-rocket-takeoff',
+  'delivery.approval': 'bi-person-raised-hand',
 };
 
 const BROWSER_KEY = 'skipper.notifications.browser';

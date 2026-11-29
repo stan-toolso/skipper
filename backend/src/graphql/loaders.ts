@@ -1,4 +1,5 @@
 import type { Project } from '../projects/types.js';
+import { riskService, type PullRequestRisk } from '../deliveries/riskService.js';
 import { attestedCheckRepository, type AttestedCheck } from '../deliveries/attestedCheckRepository.js';
 import { pullRequestRepository } from '../pullRequests/repository.js';
 import type { TrackedPullRequest } from '../pullRequests/types.js';
@@ -128,6 +129,8 @@ export function createLoaders() {
     taskDeliveryLink: createBatcher<string, DeliveryTaskLink>((ids) => deliveryQualityRepository.linksOfTasks(ids)),
     /** Dernier contrôle attesté d'une PR suivie (page des PR : une centaine par relevé). */
     attestedCheck: createBatcher<string, AttestedCheck>((ids) => attestedCheckRepository.latestForPullRequests(ids)),
+    /** Niveau de risque d'une PR suivie (politique de livraison). */
+    pullRequestRisk: createBatcher<string, PullRequestRisk>((ids) => riskService.getMany(ids)),
   };
 }
 

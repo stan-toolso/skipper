@@ -53,9 +53,17 @@ export function TrackedPullRequestIndicators({ pr }: { pr: TrackedPullRequestSum
     <>
       <PullRequestIndicators pr={{ number: pr.number ?? 0, title: pr.title, url: pr.url, state: 'OPEN', isDraft: pr.isDraft, mergeable: pr.mergeable ?? 'UNKNOWN', reviewDecision: pr.reviewDecision, checksState: pr.checksState, headRefName: '', baseRefName: '' }} showState={false} />
       {pr.attestedCheck && <AttestedCheckBadge check={pr.attestedCheck} />}
+      {pr.risk && (
+        <span className={`small ms-1 ${pr.risk.level >= 2 ? 'text-warning' : 'text-secondary'}`} title={`Niveau de risque ${pr.risk.level} (${RISK_LEVELS[pr.risk.level]}) sur ${pr.risk.sha.slice(0, 7)}${pr.risk.reasons.length ? ` : ${pr.risk.reasons.join(' ; ')}` : ''}`}>
+          <i className="bi bi-speedometer2 me-1" />
+          {pr.risk.level}
+        </span>
+      )}
     </>
   );
 }
+
+const RISK_LEVELS = ['routine', 'visible', 'sensible', 'décision'];
 
 const ATTESTED: Record<AttestedCheck['status'], { icon: string; cls: string; label: string }> = {
   RUNNING: { icon: 'bi-hourglass-split', cls: 'text-secondary', label: 'en cours' },

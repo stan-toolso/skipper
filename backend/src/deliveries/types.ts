@@ -57,6 +57,11 @@ export interface DeployConfig {
   /** Branche dont la CI doit être verte (null : branche principale du projet). */
   branch: string | null;
   timeoutMinutes: number;
+  /** Vérification relancée toutes les minutes après la commande, pendant `verifyMinutes` (null : aucune). Doit sortir en 0. */
+  verifyCommand: string | null;
+  verifyMinutes: number;
+  /** Retour arrière lancé si la vérification échoue ; `{previous_sha}` : commit du dernier déploiement réussi (null : aucun). */
+  rollbackCommand: string | null;
   updatedById: string | null;
   updatedAt: Date;
 }
@@ -66,4 +71,7 @@ export interface DeployConfigInput {
   command: string;
   branch?: string | null;
   timeoutMinutes?: number | null;
+  verifyCommand?: string | null;
+  verifyMinutes?: number | null;
+  rollbackCommand?: string | null;
 }

@@ -22,6 +22,11 @@ const m = vi.hoisted(() => ({
   sent: [] as Array<{ id: string; text: string }>,
   taskUpdates: [] as Array<{ id: string; input: unknown }>,
   devSession: { id: 'dev1' } as { id: string } | null,
+  riskConfig: null as unknown,
+  rulesRisk: { level: 0, reasons: [] } as { level: number; reasons: string[] },
+  risks: {} as Record<string, Record<string, unknown> & { approvalAskedAt: Date | null }>,
+  deployConfig: null as unknown,
+  comments: [] as Array<{ id: string; body: string }>,
 }));
 
 vi.mock('../git/service.js', () => ({ headCommitOf: async () => m.head }));
@@ -45,7 +50,25 @@ vi.mock('../sessions/repository.js', () => ({ sessionRepository: { list: async (
 vi.mock('../sessions/service.js', () => ({ sessionService: { sendMessage: async (id: string, text: string) => void m.sent.push({ id, text }) } }));
 vi.mock('../pullRequests/conflicts.js', () => ({ pullRequestSession: async () => m.devSession }));
 vi.mock('../tasks/repository.js', () => ({ taskRepository: { findById: async (id: string) => m.tasks[id] ?? null } }));
-vi.mock('../tasks/service.js', () => ({ taskService: { update: async (id: string, input: unknown) => void m.taskUpdates.push({ id, input }) } }));
+vi.mock('../tasks/service.js', () => ({
+  taskService: {
+    update: async (id: string, input: unknown) => void m.taskUpdates.push({ id, input }),
+    addComment: async (id: string, body: string) => void m.comments.push({ id, body }),
+  },
+}));
+vi.mock('./riskService.js', () => ({
+  riskService: {
+    configFor: async () => m.riskConfig,
+    assessRules: async () => m.rulesRisk,
+    get: async (id: string) => m.risks[id] ?? null,
+    save: async (input: { pullRequestId: string }) => (m.risks[input.pullRequestId] = { ...input, approvalAskedAt: null }),
+    markApprovalAsked: async (id: string) => {
+      if (m.risks[id]?.approvalAskedAt) return false;
+      m.risks[id].approvalAskedAt = new Date();
+      return true;
+    },
+  },
+}));
 vi.mock('./attestedChecks.js', () => ({
   attestedChecks: {
     configFor: async () => m.checkConfig,
@@ -60,7 +83,7 @@ vi.mock('./attestedChecks.js', () => ({
     },
   },
 }));
-vi.mock('../users/service.js', () => ({ userService: { memberRoleFor: async () => m.role } }));
+vi.mock('../users/service.js', () => ({ userService: { memberRoleFor: async () => m.role, get: async (id: string) => ({ id, email: 'stan@example.com' }) } }));
 vi.mock('../worksessions/repository.js', () => ({
   worksessionRepository: { findById: async (id: string) => ({ id, name: 'feature', branch: 'feature', archivedAt: null }), findByBranch: async () => null },
 }));
@@ -75,6 +98,7 @@ vi.mock('./repository.js', () => ({
     },
     deletePolicy: async () => void (m.deleted += 1),
     list: async () => m.deliveries,
+    getConfig: async () => m.deployConfig,
   },
 }));
 vi.mock('./service.js', () => ({
@@ -89,15 +113,21 @@ vi.mock('./service.js', () => ({
 
 const { deliveryPolicyService } = await import('./autoMerge.js');
 
+const policyOf = (over: Partial<DeliveryPolicy> = {}): DeliveryPolicy => ({ projectId: 'p', rules: [], defaultMode: 'manual', reviewAll: false, maxAutoLevel: null, autoDeploy: false, autoDeploySuspendedAt: null, autoDeploySuspendedReason: null, mergeUserId: 'admin1', updatedAt: new Date(), ...over });
 const pr = (over: Record<string, unknown> = {}) => ({ id: 'pr1', projectId: 'p', repo: 'acme/app', number: 12, headBranch: 'feature', status: 'open', isDraft: false, checksState: 'SUCCESS', taskId: 't1', worksessionId: 'ws1', ...over });
 const reviewSession = (review: Record<string, unknown>) => ({ id: 'rs1', status: 'completed', activity: null, archivedAt: null, config: { review: { reportedAt: '2026-11-13T10:00:00Z', headSha: 'abc', verdict: 'approved', auto: true, ...review } } });
 
 beforeEach(() => {
-  m.policy = { projectId: 'p', rules: [{ tag: 'auto', mode: 'auto_merge' }], defaultMode: 'manual', reviewAll: false, mergeUserId: 'admin1', updatedAt: new Date() };
+  m.policy = policyOf({ rules: [{ tag: 'auto', mode: 'auto_merge' }] });
   m.checkConfig = null;
   m.checks = {};
   m.failedChecks = 0;
   m.devSession = { id: 'dev1' };
+  m.riskConfig = null;
+  m.rulesRisk = { level: 0, reasons: [] };
+  m.risks = {};
+  m.deployConfig = null;
+  m.comments = [];
   m.prs = [pr()];
   m.tasks = { t1: { id: 't1', tags: ['auto', 'backend'] } };
   m.sessions = [];
@@ -120,7 +150,7 @@ afterEach(() => {
 describe('deliveryPolicyService.set', () => {
   it("enregistre la politique avec la personne qui l'active comme compte de fusion ; liste vide : retirée", async () => {
     await deliveryPolicyService.set('p', [{ tag: ' auto ', mode: 'AUTO_MERGE' }], 'admin2');
-    expect(m.saved).toEqual([{ rules: [{ tag: 'auto', mode: 'auto_merge' }], userId: 'admin2', opts: { defaultMode: 'manual', reviewAll: false } }]);
+    expect(m.saved).toEqual([{ rules: [{ tag: 'auto', mode: 'auto_merge' }], userId: 'admin2', opts: { defaultMode: 'manual', reviewAll: false, maxAutoLevel: null, autoDeploy: false } }]);
     expect(await deliveryPolicyService.set('p', [], 'admin2')).toBeNull();
     expect(m.deleted).toBe(1);
     await expect(deliveryPolicyService.set('p', [{ tag: 'x', mode: 'yolo' }], 'admin2')).rejects.toThrow(/inconnue/);
@@ -138,7 +168,7 @@ describe('fusion automatique', () => {
     m.sessions = [reviewSession({})];
     await deliveryPolicyService.tick();
     expect(m.reviewsRequested).toEqual([]);
-    expect(m.delivered).toEqual([{ worksessionId: 'ws1', taskId: 't1', userId: 'admin1', deploy: false, auto: { tag: 'auto', reviewSessionId: 'rs1', prNumber: 12 } }]);
+    expect(m.delivered).toEqual([{ worksessionId: 'ws1', taskId: 't1', userId: 'admin1', deploy: false, auto: { tag: 'auto', reviewSessionId: 'rs1', prNumber: 12, riskLevel: 3 } }]);
   });
 
   it("ne fait rien pour une tâche sans l'étiquette, ou aussi étiquetée en manuel", async () => {
@@ -172,7 +202,7 @@ describe('fusion automatique', () => {
   });
 
   it("n'agit pas sans règle de fusion automatique", async () => {
-    m.policy = { projectId: 'p', rules: [{ tag: 'auto', mode: 'manual' }], defaultMode: 'manual', reviewAll: false, mergeUserId: 'admin1', updatedAt: new Date() };
+    m.policy = policyOf({ rules: [{ tag: 'auto', mode: 'manual' }] });
     await deliveryPolicyService.evaluateProject('p');
     expect(m.reviewsRequested).toEqual([]);
   });
@@ -207,7 +237,7 @@ describe('livraison autonome : contrôle attesté, mode par défaut, relecture d
   });
 
   it('mode par défaut en fusion automatique : une tâche sans étiquette est livrée, une étiquette manuelle l’emporte', async () => {
-    m.policy = { projectId: 'p', rules: [{ tag: 'decision', mode: 'manual' }], defaultMode: 'auto_merge', reviewAll: false, mergeUserId: 'admin1', updatedAt: new Date() };
+    m.policy = policyOf({ rules: [{ tag: 'decision', mode: 'manual' }], defaultMode: 'auto_merge' });
     m.tasks.t1.tags = ['backend'];
     m.sessions = [reviewSession({})];
     await deliveryPolicyService.tick();
@@ -219,7 +249,7 @@ describe('livraison autonome : contrôle attesté, mode par défaut, relecture d
   });
 
   it('relecture de toutes les PR : une tâche manuelle est relue mais jamais fusionnée', async () => {
-    m.policy = { projectId: 'p', rules: [], defaultMode: 'manual', reviewAll: true, mergeUserId: 'admin1', updatedAt: new Date() };
+    m.policy = policyOf({ reviewAll: true });
     m.tasks.t1.tags = ['backend'];
     await deliveryPolicyService.tick();
     expect(m.reviewsRequested).toHaveLength(1);
@@ -255,5 +285,46 @@ describe('livraison autonome : contrôle attesté, mode par défaut, relecture d
     expect(m.notified).toHaveLength(1);
     await deliveryPolicyService.tick();
     expect(m.notified).toHaveLength(1);
+  });
+});
+
+describe('livraison autonome, lot 2 : niveau de risque et mise en production', () => {
+  it('au-dessus du plafond : pas de fusion, une seule demande d’accord par commit (fil, étiquette, notification)', async () => {
+    m.policy = policyOf({ rules: [{ tag: 'auto', mode: 'auto_merge' }], maxAutoLevel: 1 });
+    m.riskConfig = { rules: [], ignore: [], size: [] };
+    m.rulesRisk = { level: 2, reasons: ['migration SQL (niveau 2 : back/migrations/1.sql)'] };
+    m.sessions = [reviewSession({ report: '✅ Rien de bloquant\n\nNiveau de risque : 1 — écran' })];
+    await deliveryPolicyService.tick();
+    await deliveryPolicyService.tick();
+    expect(m.delivered).toEqual([]);
+    expect(m.comments).toHaveLength(1);
+    expect(m.comments[0].body).toContain('niveau de risque **2');
+    expect(m.comments[0].body).toContain('@stan@example.com');
+    expect(m.taskUpdates).toEqual([{ id: 't1', input: { statusTag: 'accord MEP' } }]);
+    expect(m.notified.filter((n) => n.type === 'delivery.approval')).toHaveLength(1);
+  });
+
+  it('sous le plafond : fusion, et mise en production enchaînée si la politique le prévoit et qu’un déploiement est configuré', async () => {
+    m.policy = policyOf({ rules: [{ tag: 'auto', mode: 'auto_merge' }], maxAutoLevel: 1, autoDeploy: true });
+    m.deployConfig = { vaultItem: 'curso-2', command: 'deploy.sh' };
+    m.sessions = [reviewSession({ report: '✅ Rien de bloquant\n\nNiveau de risque : 1 — texte' })];
+    await deliveryPolicyService.tick();
+    expect(m.delivered).toEqual([expect.objectContaining({ deploy: true, auto: expect.objectContaining({ riskLevel: 1 }) })]);
+  });
+
+  it('mise en production suspendue (retour arrière) : fusion seule', async () => {
+    m.policy = policyOf({ rules: [{ tag: 'auto', mode: 'auto_merge' }], maxAutoLevel: 1, autoDeploy: true, autoDeploySuspendedAt: new Date() });
+    m.deployConfig = { vaultItem: 'curso-2', command: 'deploy.sh' };
+    m.sessions = [reviewSession({ report: '✅ Rien de bloquant\n\nNiveau de risque : 0' })];
+    await deliveryPolicyService.tick();
+    expect(m.delivered).toEqual([expect.objectContaining({ deploy: false })]);
+  });
+
+  it('plafond sans aucun niveau connu : accord demandé (niveau 3 par prudence)', async () => {
+    m.policy = policyOf({ rules: [{ tag: 'auto', mode: 'auto_merge' }], maxAutoLevel: 2 });
+    m.sessions = [reviewSession({ report: '✅ Rien de bloquant' })];
+    await deliveryPolicyService.tick();
+    expect(m.delivered).toEqual([]);
+    expect(m.risks.pr1).toMatchObject({ level: 3 });
   });
 });

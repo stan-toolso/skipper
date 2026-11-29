@@ -133,6 +133,33 @@ export const attestedChecks = {
     }
   },
 
+  /**
+   * Résultat du contrôle de `sha`, lancé ici et attendu s'il n'existe pas (déploiement d'un commit sans CI sur la forge) :
+   * un contrôle déjà rangé est repris tel quel ; un contrôle en cours ailleurs est attendu jusqu'à `maxWaitMs`.
+   */
+  async ensure(project: Project, input: { repoDir: string; sha: string; branch: string | null; config: LocalCheckConfig }, opts: { pollMs?: number; maxWaitMs?: number } = {}): Promise<AttestedCheck | null> {
+    const started = Date.now();
+    const maxWait = opts.maxWaitMs ?? (input.config.timeoutSeconds + 300) * 1000;
+    for (;;) {
+      const found = await attestedCheckRepository.find(project.id, input.sha);
+      if (found && (found.status === 'passed' || found.status === 'failed')) return found;
+      if (!found || found.status === 'error') {
+        const claimed = await attestedCheckRepository.claim({ projectId: project.id, sha: input.sha, branch: input.branch, pullRequestId: null, command: input.config.command, instanceId: instanceRegistry.id });
+        if (claimed) {
+          runningProjects.add(project.id);
+          try {
+            return await this.execute(project, claimed, input);
+          } finally {
+            runningProjects.delete(project.id);
+          }
+        }
+        if (found?.status === 'error' && found.attempts >= 2) return found;
+      }
+      if (Date.now() - started > maxWait) return found;
+      await new Promise((r) => setTimeout(r, opts.pollMs ?? 15_000));
+    }
+  },
+
   attachToPullRequest: (projectId: string, sha: string, pullRequestId: string) => attestedCheckRepository.attachToPullRequest(projectId, sha, pullRequestId),
 
   /** Balayage (instance meneuse) : contrôles d'une instance disparue, ou au-delà d'une heure et demie, passés en erreur. */

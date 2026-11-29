@@ -20,6 +20,8 @@ import * as ssh from '../vault/ssh.js';
 import { vaultService } from '../vault/service.js';
 import { worksessionRepository } from '../worksessions/repository.js';
 import { worksessionPath, worksessionService } from '../worksessions/service.js';
+import { workspacePath } from '../projects/workspace.js';
+import { attestedChecks } from './attestedChecks.js';
 import { deliveryRepository, isUniqueViolation } from './repository.js';
 import type { DeployedEvent, Delivery, DeliveryStep, DeployConfig, DeployConfigInput } from './types.js';
 
@@ -72,6 +74,8 @@ export interface AutoDelivery {
   tag: string;
   reviewSessionId: string;
   prNumber: number | null;
+  /** Niveau de risque de la PR au commit fusionné (null : pas évalué). */
+  riskLevel?: number | null;
 }
 
 type DeployedListener = (event: DeployedEvent) => Promise<void> | void;
@@ -80,10 +84,15 @@ const deployedListeners = new Map<string, DeployedListener>();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let pollMs = POLL_MS;
 let graceMs = NO_CHECKS_GRACE_MS;
+/** Vérification après déploiement : intervalle entre deux passages, et durée d'une « minute » (raccourcie en test). */
+let verifyPollMs = 60_000;
+let verifyMinuteMs = 60_000;
 /** Tests : délais raccourcis. */
-export function setDeliveryTimingsForTests(t: { pollMs?: number; graceMs?: number }): void {
+export function setDeliveryTimingsForTests(t: { pollMs?: number; graceMs?: number; verifyPollMs?: number; verifyMinuteMs?: number }): void {
   pollMs = t.pollMs ?? POLL_MS;
   graceMs = t.graceMs ?? NO_CHECKS_GRACE_MS;
+  verifyPollMs = t.verifyPollMs ?? 60_000;
+  verifyMinuteMs = t.verifyMinuteMs ?? 60_000;
 }
 
 /** Ce qu'il faut faire d'une PR pendant l'attente des checks. */
@@ -119,7 +128,29 @@ export function normalizeDeployConfig(input: DeployConfigInput): DeployConfigInp
   if (branch && !/^[A-Za-z0-9][A-Za-z0-9._\/-]*$/.test(branch)) throw new AppError(`Branche invalide : ${branch}`);
   const timeoutMinutes = input.timeoutMinutes ?? 30;
   if (!Number.isInteger(timeoutMinutes) || timeoutMinutes < 1 || timeoutMinutes > 120) throw new AppError('Le délai maximal va de 1 à 120 minutes');
-  return { vaultItem, command, branch, timeoutMinutes };
+  const verifyCommand = input.verifyCommand?.trim() || null;
+  const rollbackCommand = input.rollbackCommand?.trim() || null;
+  const verifyMinutes = input.verifyMinutes ?? 10;
+  if (!Number.isInteger(verifyMinutes) || verifyMinutes < 1 || verifyMinutes > 60) throw new AppError('La vérification dure de 1 à 60 minutes');
+  if (rollbackCommand && !verifyCommand) throw new AppError('Le retour arrière suit une vérification : indiquez aussi la commande de vérification');
+  return { vaultItem, command, branch, timeoutMinutes, verifyCommand, verifyMinutes, rollbackCommand };
+}
+
+/** Commande de retour arrière : `{previous_sha}` (commit validé), `{sha}` (commit annulé) et `{branch}`. */
+export function renderRollbackCommand(command: string, vars: { previousSha: string; sha: string; branch: string }): string {
+  if (!/^[0-9a-f]{7,40}$/i.test(vars.previousSha)) throw new AppError(`Commit invalide : ${vars.previousSha}`);
+  return renderDeployCommand(command.replaceAll('{previous_sha}', vars.previousSha), { sha: vars.sha, branch: vars.branch });
+}
+
+/** Une commande SSH sur un élément du coffre (connexion, clé d'hôte retenue, fermeture). */
+async function runSsh(item: Awaited<ReturnType<typeof vaultService.agentItemByName>>, command: string, timeoutMs: number): Promise<ssh.ExecResult> {
+  const session = await ssh.connect(vaultService.sshCredentials(item), item.hostKey);
+  try {
+    await vaultService.rememberHostKey(item, session.hostKey);
+    return await ssh.exec(session, command, { timeoutMs, maxBytes: 64 * 1024 });
+  } finally {
+    session.close();
+  }
 }
 
 /** Fin d'un texte (sortie de commande gardée). */
@@ -475,7 +506,22 @@ export const deliveryService = {
           break;
         }
         if (verdict === 'none' && Date.now() - started >= graceMs) {
-          await step(d, `aucun check sur ${branch} (${ci.sha.slice(0, 7)}) : déploiement sans CI`, 'warn');
+          // Sans CI sur la forge : le contrôle attesté du dépôt sur ce commit, s'il en déclare un (livraison autonome, lot 2).
+          const repoDir = workspacePath(project);
+          let checkConfig = null;
+          try {
+            checkConfig = await attestedChecks.configFor(repoDir, branch);
+          } catch (err) {
+            return fail(`contrôle du dépôt mal déclaré : ${(err as Error).message} ; rien n'est déployé`);
+          }
+          if (!checkConfig) {
+            await step(d, `aucun check sur ${branch} (${ci.sha.slice(0, 7)}) : déploiement sans CI`, 'warn');
+            break;
+          }
+          await step(d, `aucun check sur la forge : contrôle attesté de ${ci.sha.slice(0, 7)} (${checkConfig.command})`);
+          const check = await attestedChecks.ensure(project, { repoDir, sha: ci.sha, branch, config: checkConfig });
+          if (check?.status !== 'passed') return fail(`contrôle attesté de ${ci.sha.slice(0, 7)} ${check?.status === 'failed' ? 'rouge' : "non abouti"}${check?.error ? ` (${check.error})` : ''} ; rien n'est déployé`);
+          await step(d, `contrôle attesté vert sur ${ci.sha.slice(0, 7)}${check.seconds != null ? ` (${check.seconds} s)` : ''}`, 'success');
           break;
         }
         if (Date.now() - started >= CHECKS_TIMEOUT_MS) return fail(`la CI de ${branch} n'est pas terminée au bout de ${CHECKS_TIMEOUT_MS / 60_000} minutes`);
@@ -509,12 +555,105 @@ export const deliveryService = {
         return fail(`la commande a échoué (code ${result.exitCode ?? `signal ${result.signal}`}, ${Math.round(result.durationMs / 1000)} s)`);
       }
       await step(d, `déployé (${sha!.slice(0, 7)}, ${Math.round(result.durationMs / 1000)} s)`, 'success');
+      await deliveryRepository.updateActive(d.id, { output });
+      // Vérification de la production, puis retour arrière si elle échoue (lot 2) : les PR ne sont annoncées qu'après.
+      if (config.verifyCommand) {
+        const verdict = await this.verifyDeploy(d, { item, config, sha: sha!, branch, userId });
+        if (verdict !== 'ok') return;
+      }
       await finish(d.id, 'succeeded', { output });
       const done = await deliveryRepository.get(d.id);
       if (done?.status === 'succeeded') await this.afterDeploy(done);
     } catch (err) {
       await fail((err as Error).message);
     }
+  },
+
+  /**
+   * Vérifie la production après un déploiement : `verifyCommand` (SSH, même élément du coffre) relancée toutes les
+   * `verifyPollMs` pendant `verifyMinutes` ; un seul échec suffit. Échec : retour arrière (`rollbackCommand` avec
+   * `{previous_sha}`, le dernier déploiement réussi), livraison en échec, mise en production automatique du projet
+   * suspendue, tâche urgente et notification. Renvoie 'ok', ou 'failed' (livraison déjà terminée).
+   */
+  async verifyDeploy(d: Delivery, ctx: { item: Awaited<ReturnType<typeof vaultService.agentItemByName>>; config: DeployConfig; sha: string; branch: string; userId: string | null }): Promise<'ok' | 'failed'> {
+    const { item, config, sha, branch } = ctx;
+    const verify = renderDeployCommand(config.verifyCommand!, { sha, branch });
+    vaultService.assertCommandAllowed(item, verify);
+    const until = Date.now() + config.verifyMinutes * verifyMinuteMs;
+    await step(d, `vérification de la production pendant ${config.verifyMinutes} min : ${verify}`);
+    let rounds = 0;
+    let failure: string | null = null;
+    for (;;) {
+      if (!(await stillActive(d.id))) return 'failed';
+      const r = await runSsh(item, verify, 5 * 60_000).catch((err) => ({ exitCode: null, signal: (err as Error).message, stdout: '', stderr: '', durationMs: 0 }) as ssh.ExecResult);
+      rounds++;
+      if (r.exitCode !== 0) {
+        failure = `vérification en échec (passage ${rounds}, code ${r.exitCode ?? r.signal}) : ${tail([r.stdout.trim(), r.stderr.trim()].filter(Boolean).join('\n'), 2000)}`;
+        break;
+      }
+      if (Date.now() >= until) break;
+      await sleep(verifyPollMs);
+    }
+    if (!failure) {
+      await step(d, `production vérifiée (${rounds} passage${rounds > 1 ? 's' : ''})`, 'success');
+      return 'ok';
+    }
+    await step(d, failure, 'error');
+    const previous = await deliveryRepository.previousDeployedSha(d.projectId, d.id);
+    let rolledBack = false;
+    if (config.rollbackCommand && previous) {
+      try {
+        const rollback = renderRollbackCommand(config.rollbackCommand, { previousSha: previous, sha, branch });
+        vaultService.assertCommandAllowed(item, rollback);
+        await step(d, `retour arrière vers ${previous.slice(0, 7)} : ${rollback}`, 'warn');
+        const r = await runSsh(item, rollback, config.timeoutMinutes * 60_000);
+        await vaultService.audit(item, 'used', { userId: ctx.userId, projectId: d.projectId }, `retour arrière : ${rollback} — code ${r.exitCode ?? r.signal}`, r.exitCode === 0);
+        rolledBack = r.exitCode === 0;
+        await step(d, rolledBack ? `retour arrière fait (${previous.slice(0, 7)} en production)` : `retour arrière en échec (code ${r.exitCode ?? r.signal}) : ${tail(r.stderr || r.stdout, 1500)}`, rolledBack ? 'success' : 'error');
+      } catch (err) {
+        await step(d, `retour arrière impossible : ${(err as Error).message}`, 'error');
+      }
+    } else {
+      await step(d, config.rollbackCommand ? 'aucun déploiement réussi précédent : pas de retour arrière' : 'aucune commande de retour arrière configurée', 'warn');
+    }
+    const reason = `${rolledBack ? 'Retour arrière' : 'Production à vérifier'} après le déploiement de ${sha.slice(0, 7)} : ${failure}`;
+    await deliveryRepository.suspendAutoDeploy(d.projectId, reason.slice(0, 1000)).catch(() => false);
+    await finish(d.id, 'failed', { error: reason.slice(0, 2000) });
+    await this.afterFailedVerification(d, { sha, previous: rolledBack ? previous : null, reason }).catch((err) => log.warn('[deliveries] suite d\'une vérification en échec', err));
+    return 'failed';
+  },
+
+  /** Vérification en échec : tâche urgente avec les PR du lot, notification au projet. */
+  async afterFailedVerification(d: Delivery, info: { sha: string; previous: string | null; reason: string }): Promise<void> {
+    const prs = await this.deployCandidatesOf(d, info.sha).catch(() => [] as TrackedPullRequest[]);
+    const lines = prs.map((p) => `- PR #${p.number ?? '?'} « ${p.title} »${p.taskId ? ` (tâche ${p.taskId})` : ''}`);
+    const task = await taskService.create(d.projectId, {
+      title: `Production : vérification en échec après le déploiement de ${info.sha.slice(0, 7)}`,
+      priority: 'urgent',
+      tags: ['prod', 'régression'],
+      description: [
+        info.reason,
+        info.previous ? `Retour arrière fait : ${info.previous.slice(0, 7)} est en production. La branche principale contient toujours le commit en cause : le prochain déploiement le remettrait en production.` : "Aucun retour arrière n'a été fait : la production est peut-être cassée.",
+        'La mise en production automatique du projet est suspendue (onglet Livraisons, politique de livraison : réenregistrer pour la réarmer).',
+        lines.length ? `Pull requests du lot :\n${lines.join('\n')}` : '',
+        `Livraison : ${d.id}.`,
+      ].filter(Boolean).join('\n\n'),
+    }, { type: 'agent', sessionId: null, name: 'Skipper (livraisons)' }).catch(() => null);
+    void notificationService.notify({ type: 'delivery.failed', title: info.previous ? 'Retour arrière après un déploiement' : 'Production à vérifier après un déploiement', message: info.reason.slice(0, 300), link: task ? `/tasks/${task.id}` : `/projects/${d.projectId}/deliveries`, projectId: d.projectId });
+  },
+
+  /** PR fusionnées que ce déploiement emporterait (sans les lier) : pour la tâche d'une vérification en échec. */
+  async deployCandidatesOf(d: Delivery, sha: string): Promise<TrackedPullRequest[]> {
+    const project = await projectService.get(d.projectId);
+    const merged = await trackedPullRequestService.list({ projectId: d.projectId, status: ['merged'], limit: 200 });
+    const first = (await deliveryRepository.firstDeployAt(d.projectId)) ?? d.createdAt;
+    const since = new Date(first.getTime() - DEPLOY_LOOKBACK_DAYS * 86_400_000);
+    const candidates = deployCandidates(merged, { branch: d.branch || project.gitBranch || 'main', projectRepo: projectRepoName(project), alreadyDeployed: await deliveryRepository.deployedPullRequestIds(d.projectId), since });
+    const out: TrackedPullRequest[] = [];
+    for (const pr of candidates) {
+      if (pr.mergeSha && (await gitService.isAncestor({ projectId: d.projectId }, pr.mergeSha, sha).catch(() => false))) out.push(pr);
+    }
+    return out.slice(0, 20);
   },
 
   /**

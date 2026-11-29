@@ -73,6 +73,9 @@ export interface DeployConfig {
   command: string;
   branch: string | null;
   timeoutMinutes: number;
+  verifyCommand: string | null;
+  verifyMinutes: number;
+  rollbackCommand: string | null;
   updatedBy: { id: string; name: string } | null;
   updatedAt: string;
 }
@@ -169,6 +172,9 @@ export const DEPLOY_CONFIG = gql`
       command
       branch
       timeoutMinutes
+      verifyCommand
+      verifyMinutes
+      rollbackCommand
       updatedBy {
         id
         name
@@ -242,6 +248,9 @@ export const SET_DEPLOY_CONFIG = gql`
       command
       branch
       timeoutMinutes
+      verifyCommand
+      verifyMinutes
+      rollbackCommand
       updatedAt
     }
   }
@@ -255,6 +264,12 @@ export interface DeliveryPolicy {
   defaultMode: DeliveryPolicyMode;
   /** Contrôler et relire aussi les PR des tâches manuelles (sans les fusionner). */
   reviewAll: boolean;
+  /** Niveau de risque maximal fusionné sans personne (null : pas de borne). */
+  maxAutoLevel: number | null;
+  /** Mise en production après une fusion automatique. */
+  autoDeploy: boolean;
+  autoDeploySuspendedAt: string | null;
+  autoDeploySuspendedReason: string | null;
   /** Compte avec lequel Skipper fusionne : l'administrateur qui a enregistré la politique. */
   mergeUser: { id: string; name: string } | null;
   updatedAt: string;
@@ -269,6 +284,10 @@ export const DELIVERY_POLICY = gql`
       }
       defaultMode
       reviewAll
+      maxAutoLevel
+      autoDeploy
+      autoDeploySuspendedAt
+      autoDeploySuspendedReason
       mergeUser {
         id
         name
@@ -392,14 +411,18 @@ export const SET_TASK_DELIVERY = gql`
 `;
 
 export const SET_DELIVERY_POLICY = gql`
-  mutation SetDeliveryPolicy($projectId: ID!, $rules: [DeliveryPolicyRuleInput!]!, $defaultMode: DeliveryPolicyMode, $reviewAll: Boolean) {
-    setDeliveryPolicy(projectId: $projectId, rules: $rules, defaultMode: $defaultMode, reviewAll: $reviewAll) {
+  mutation SetDeliveryPolicy($projectId: ID!, $rules: [DeliveryPolicyRuleInput!]!, $defaultMode: DeliveryPolicyMode, $reviewAll: Boolean, $maxAutoLevel: Int, $autoDeploy: Boolean) {
+    setDeliveryPolicy(projectId: $projectId, rules: $rules, defaultMode: $defaultMode, reviewAll: $reviewAll, maxAutoLevel: $maxAutoLevel, autoDeploy: $autoDeploy) {
       rules {
         tag
         mode
       }
       defaultMode
       reviewAll
+      maxAutoLevel
+      autoDeploy
+      autoDeploySuspendedAt
+      autoDeploySuspendedReason
       mergeUser {
         id
         name

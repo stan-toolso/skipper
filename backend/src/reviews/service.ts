@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { contextService } from '../context/service.js';
+import { REVIEW_RISK_INSTRUCTION } from '../deliveries/risk.js';
 import { AppError, NotFoundError } from '../errors.js';
 import { pullRequestService } from '../git/pullRequests.js';
 import { gitService, headCommitOf } from '../git/service.js';
@@ -67,7 +68,7 @@ export function reviewPrompt(input: { review: SessionReview; task: Pick<Task, 't
       ? `Grille propre au projet (bibliothèque de contexte, \`${REVIEW_GUIDE_PATH}\`), à appliquer en plus de la précédente :\n\n${input.guide.trim().slice(0, MAX_GUIDE_CHARS)}`
       : '',
     review.auto
-      ? "Cette relecture est faite pour la politique de livraison du projet : un verdict « ✅ » laisse Skipper fusionner la PR sans autre regard humain, « ⚠️ » ou « ❌ » renvoie ton rapport au développeur, qui corrige. Sois exigeant sur ce qui casserait la production ou les données, pas sur le style."
+      ? `Cette relecture est faite pour la politique de livraison du projet : un verdict « ✅ » laisse Skipper fusionner la PR sans autre regard humain (selon son niveau de risque), « ⚠️ » ou « ❌ » renvoie ton rapport au développeur, qui corrige. Sois exigeant sur ce qui casserait la production ou les données, pas sur le style.\n\n${REVIEW_RISK_INSTRUCTION}`
       : '',
     [
       'Format du rapport (ta réponse finale, publiée telle quelle en Markdown) :',

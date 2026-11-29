@@ -1687,6 +1687,11 @@ type DeployConfig {
   "Branche dont la CI doit être verte et qui est déployée (null : branche principale du projet)."
   branch: String
   timeoutMinutes: Int!
+  "Vérification relancée toutes les minutes après la commande, pendant verifyMinutes ; doit sortir en 0 (null : aucune)."
+  verifyCommand: String
+  verifyMinutes: Int!
+  "Retour arrière si la vérification échoue ; {previous_sha} : commit du dernier déploiement réussi."
+  rollbackCommand: String
   updatedBy: User
   updatedAt: DateTime!
 }
@@ -1711,6 +1716,13 @@ type DeliveryPolicy {
   defaultMode: DeliveryPolicyMode!
   "Contrôler et relire aussi les PR des tâches en livraison manuelle (sans les fusionner) ; les corrections reviennent d'office au développeur."
   reviewAll: Boolean!
+  "Niveau de risque maximal (0 routine, 1 visible, 2 sensible, 3 décision) fusionné sans personne ; null : pas de borne par niveau."
+  maxAutoLevel: Int
+  "Mettre en production après une fusion automatique (déploiement configuré, vérification et retour arrière)."
+  autoDeploy: Boolean!
+  "Mise en production automatique suspendue (retour arrière) : réenregistrer la politique la réarme."
+  autoDeploySuspendedAt: DateTime
+  autoDeploySuspendedReason: String
   "Compte avec lequel Skipper fusionne : l'administrateur qui a enregistré la politique (il doit le rester)."
   mergeUser: User
   updatedAt: DateTime!
@@ -1726,6 +1738,9 @@ input DeployConfigInput {
   command: String!
   branch: String
   timeoutMinutes: Int
+  verifyCommand: String
+  verifyMinutes: Int
+  rollbackCommand: String
 }
 
 "État de la CI d'une branche ou d'un commit (GitHub) : checks de son dernier commit."
@@ -1845,6 +1860,18 @@ enum PullRequestStage {
   CANCELLED
 }
 
+"Niveau de risque d'une PR : règles du dépôt (.skipper/risk.json de la base) et relecteur, le plus haut."
+type PullRequestRisk {
+  sha: String!
+  "0 routine, 1 visible, 2 sensible, 3 décision."
+  level: Int!
+  rulesLevel: Int
+  reviewerLevel: Int
+  reasons: [String!]!
+  approvalAskedAt: DateTime
+  assessedAt: DateTime!
+}
+
 "Contrôle attesté : le contrôle du dépôt (.skipper/ci.json de la branche de base) lancé par Skipper sur le commit exact d'une PR, dans un dossier propre."
 type AttestedCheck {
   id: ID!
@@ -1874,6 +1901,8 @@ type TrackedPullRequest {
   id: ID!
   "Dernier contrôle attesté de la PR (tous commits confondus) ; null : aucun."
   attestedCheck: AttestedCheck
+  "Niveau de risque évalué pour la politique de livraison (dernier commit relu favorablement) ; null : pas évalué."
+  risk: PullRequestRisk
   project: Project!
   task: Task
   "Dépôt GitHub « owner/name » de la PR (celui du projet le plus souvent) ; vide sans GitHub."
@@ -3811,7 +3840,7 @@ type Mutation {
   "Configure (ou retire, input null) la commande de déploiement du projet (administrateur)."
   setDeployConfig(projectId: ID!, input: DeployConfigInput): DeployConfig
   "Enregistre la politique de livraison par étiquette (administrateur ; aucune règle, mode par défaut manuel et sans relecture de toutes les PR : retirée). La personne qui enregistre devient le compte de fusion."
-  setDeliveryPolicy(projectId: ID!, rules: [DeliveryPolicyRuleInput!]!, defaultMode: DeliveryPolicyMode, reviewAll: Boolean): DeliveryPolicy
+  setDeliveryPolicy(projectId: ID!, rules: [DeliveryPolicyRuleInput!]!, defaultMode: DeliveryPolicyMode, reviewAll: Boolean, maxAutoLevel: Int, autoDeploy: Boolean): DeliveryPolicy
   "Règle les étiquettes qualité et la fenêtre du projet (administrateurs ; reset : défaut), puis recalcule les rattachements."
   setDeliveryQualitySettings(projectId: ID!, tags: [String!], windowHours: Int, reset: Boolean): DeliveryQualitySettings!
   "Corrige à la main le rattachement d'une tâche : à une livraison du projet, à aucune (deliveryId null), ou retour au calcul (reset)."

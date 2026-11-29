@@ -72,6 +72,32 @@ describe.skipIf(!adminUrl)('contrôles attestés (PostgreSQL)', () => {
     expect((await repo.find(project, 'ghi'))?.status).toBe('error');
   });
 
+  it('lot 2 : niveau de risque par commit, demande d’accord une fois, déploiement précédent, suspension', async () => {
+    const { riskService } = await import('./riskService.js');
+    await riskService.save({ pullRequestId: prId, sha: 'abc', level: 2, rulesLevel: 2, reviewerLevel: 1, reasons: ['migration'] });
+    expect(await riskService.markApprovalAsked(prId, 'abc')).toBe(true);
+    expect(await riskService.markApprovalAsked(prId, 'abc')).toBe(false);
+    await riskService.save({ pullRequestId: prId, sha: 'abc', level: 2, rulesLevel: 2, reviewerLevel: 1, reasons: ['migration'] });
+    expect((await riskService.get(prId))?.approvalAskedAt).not.toBeNull();
+    await riskService.save({ pullRequestId: prId, sha: 'def', level: 1, rulesLevel: 0, reviewerLevel: 1, reasons: [] });
+    expect(await riskService.get(prId)).toMatchObject({ sha: 'def', level: 1, approvalAskedAt: null });
+    expect((await riskService.getMany([prId])).get(prId)?.reasons).toEqual([]);
+
+    const old = await id(`INSERT INTO deliveries (project_id, kind, status, sha, created_at, finished_at) VALUES ($1, 'deploy', 'succeeded', 'aaa1111', now() - interval '2 hours', now() - interval '2 hours') RETURNING id`, [project]);
+    const cur = await id(`INSERT INTO deliveries (project_id, kind, status, sha, created_at, started_at) VALUES ($1, 'deploy', 'running', 'bbb2222', now(), now()) RETURNING id`, [project]);
+    expect(old).toBeTruthy();
+    expect(await deliveries.previousDeployedSha(project, cur)).toBe('aaa1111');
+
+    const cfg = await deliveries.setConfig(project, { vaultItem: 'curso-2', command: 'deploy.sh', verifyCommand: 'verify', verifyMinutes: 15, rollbackCommand: 'deploy.sh --ref {previous_sha}' }, stan);
+    expect(cfg).toMatchObject({ verifyCommand: 'verify', verifyMinutes: 15, rollbackCommand: 'deploy.sh --ref {previous_sha}' });
+    await deliveries.setPolicy(project, [], stan, { defaultMode: 'auto_merge', maxAutoLevel: 1, autoDeploy: true });
+    expect(await deliveries.suspendAutoDeploy(project, 'retour arrière')).toBe(true);
+    expect(await deliveries.suspendAutoDeploy(project, 'encore')).toBe(false);
+    expect(await deliveries.getPolicy(project)).toMatchObject({ maxAutoLevel: 1, autoDeploy: true, autoDeploySuspendedReason: 'retour arrière' });
+    await deliveries.setPolicy(project, [], stan, { defaultMode: 'auto_merge', maxAutoLevel: 1, autoDeploy: true });
+    expect((await deliveries.getPolicy(project))?.autoDeploySuspendedAt).toBeNull();
+  });
+
   it('politique : mode par défaut et relecture de toutes les PR', async () => {
     await deliveries.setPolicy(project, [], stan, { reviewAll: true });
     expect(await deliveries.getPolicy(project)).toMatchObject({ rules: [], defaultMode: 'manual', reviewAll: true, mergeUserId: stan });
