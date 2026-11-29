@@ -27,6 +27,14 @@ const m = vi.hoisted(() => ({
   risks: {} as Record<string, Record<string, unknown> & { approvalAskedAt: Date | null }>,
   deployConfig: null as unknown,
   comments: [] as Array<{ id: string; body: string }>,
+  files: [] as string[],
+  bumpDirs: [] as string[],
+  bumped: new Set<string>(),
+  regressions: [] as Array<{ taskId: string; taskTitle: string; pullRequestId: string; files: string[]; recent?: boolean }>,
+  autoMergedCount: 0,
+  vetoSuspended: [] as string[],
+  digestClaims: [] as string[],
+  posted: [] as Array<{ id: string; body: string }>,
 }));
 
 vi.mock('../git/service.js', () => ({ headCommitOf: async () => m.head }));
@@ -60,13 +68,40 @@ vi.mock('./riskService.js', () => ({
   riskService: {
     configFor: async () => m.riskConfig,
     assessRules: async () => m.rulesRisk,
+    changes: async () => m.files.map((path) => ({ path, added: 1, deleted: 0 })),
+    activeBumpDirs: async () => m.bumpDirs,
+    announceVeto: async (id: string, _sha: string, until: Date) => {
+      if (m.risks[id]?.vetoUntil) return false;
+      m.risks[id].vetoUntil = until;
+      return true;
+    },
+    markAutoMerged: async (id: string) => void (m.risks[id] && (m.risks[id].autoMergedAt = new Date())),
+    block: async (id: string, userId: string, reason: string | null) => (m.risks[id] ? Object.assign(m.risks[id], { blockedAt: new Date(), blockedById: userId, blockedReason: reason }) : null),
+    unblock: async () => null,
+    regressionsOfAutoMerges: async (_p: string, days: number) => (days >= 14 ? m.regressions : m.regressions.filter((r) => r.recent)),
+    addBumps: async (_p: string, taskId: string, prId: string, dirs: string[]) => {
+      const key = `${taskId}:${prId}`;
+      if (m.bumped.has(key)) return 0;
+      m.bumped.add(key);
+      m.bumpDirs.push(...dirs);
+      return dirs.length;
+    },
+    autoMergedCount: async () => m.autoMergedCount,
+    openOfProject: async () => [],
+    autoMergedSince: async () => [{ number: 501, title: 'Texte', level: 0 }],
     get: async (id: string) => m.risks[id] ?? null,
-    save: async (input: { pullRequestId: string }) => (m.risks[input.pullRequestId] = { ...input, approvalAskedAt: null }),
+    save: async (input: { pullRequestId: string }) => (m.risks[input.pullRequestId] = { ...input, approvalAskedAt: null, vetoUntil: null, blockedAt: null, autoMergedAt: null }),
     markApprovalAsked: async (id: string) => {
       if (m.risks[id]?.approvalAskedAt) return false;
       m.risks[id].approvalAskedAt = new Date();
       return true;
     },
+  },
+}));
+vi.mock('../conversations/service.js', () => ({
+  conversationService: {
+    resolve: async () => ({ id: 'general' }),
+    post: async (id: string, body: string) => void m.posted.push({ id, body }),
   },
 }));
 vi.mock('./attestedChecks.js', () => ({
@@ -99,6 +134,16 @@ vi.mock('./repository.js', () => ({
     deletePolicy: async () => void (m.deleted += 1),
     list: async () => m.deliveries,
     getConfig: async () => m.deployConfig,
+    suspendVeto: async (projectId: string) => {
+      if (m.vetoSuspended.includes(projectId)) return false;
+      m.vetoSuspended.push(projectId);
+      return true;
+    },
+    claimDigest: async (_p: string, day: string) => {
+      if (m.digestClaims.includes(day)) return false;
+      m.digestClaims.push(day);
+      return true;
+    },
   },
 }));
 vi.mock('./service.js', () => ({
@@ -113,7 +158,25 @@ vi.mock('./service.js', () => ({
 
 const { deliveryPolicyService } = await import('./autoMerge.js');
 
-const policyOf = (over: Partial<DeliveryPolicy> = {}): DeliveryPolicy => ({ projectId: 'p', rules: [], defaultMode: 'manual', reviewAll: false, maxAutoLevel: null, autoDeploy: false, autoDeploySuspendedAt: null, autoDeploySuspendedReason: null, mergeUserId: 'admin1', updatedAt: new Date(), ...over });
+const policyOf = (over: Partial<DeliveryPolicy> = {}): DeliveryPolicy => ({
+  projectId: 'p',
+  rules: [],
+  defaultMode: 'manual',
+  reviewAll: false,
+  maxAutoLevel: null,
+  autoDeploy: false,
+  autoDeploySuspendedAt: null,
+  autoDeploySuspendedReason: null,
+  vetoMaxLevel: null,
+  vetoMinutes: 30,
+  vetoHours: '0-24',
+  vetoSuspendedAt: null,
+  vetoSuspendedReason: null,
+  dailyDigest: false,
+  mergeUserId: 'admin1',
+  updatedAt: new Date(),
+  ...over,
+});
 const pr = (over: Record<string, unknown> = {}) => ({ id: 'pr1', projectId: 'p', repo: 'acme/app', number: 12, headBranch: 'feature', status: 'open', isDraft: false, checksState: 'SUCCESS', taskId: 't1', worksessionId: 'ws1', ...over });
 const reviewSession = (review: Record<string, unknown>) => ({ id: 'rs1', status: 'completed', activity: null, archivedAt: null, config: { review: { reportedAt: '2026-11-13T10:00:00Z', headSha: 'abc', verdict: 'approved', auto: true, ...review } } });
 
@@ -128,6 +191,14 @@ beforeEach(() => {
   m.risks = {};
   m.deployConfig = null;
   m.comments = [];
+  m.files = [];
+  m.bumpDirs = [];
+  m.bumped = new Set();
+  m.regressions = [];
+  m.autoMergedCount = 0;
+  m.vetoSuspended = [];
+  m.digestClaims = [];
+  m.posted = [];
   m.prs = [pr()];
   m.tasks = { t1: { id: 't1', tags: ['auto', 'backend'] } };
   m.sessions = [];
@@ -150,7 +221,7 @@ afterEach(() => {
 describe('deliveryPolicyService.set', () => {
   it("enregistre la politique avec la personne qui l'active comme compte de fusion ; liste vide : retirée", async () => {
     await deliveryPolicyService.set('p', [{ tag: ' auto ', mode: 'AUTO_MERGE' }], 'admin2');
-    expect(m.saved).toEqual([{ rules: [{ tag: 'auto', mode: 'auto_merge' }], userId: 'admin2', opts: { defaultMode: 'manual', reviewAll: false, maxAutoLevel: null, autoDeploy: false } }]);
+    expect(m.saved).toEqual([{ rules: [{ tag: 'auto', mode: 'auto_merge' }], userId: 'admin2', opts: { defaultMode: 'manual', reviewAll: false, maxAutoLevel: null, autoDeploy: false, vetoMaxLevel: null, vetoMinutes: 30, vetoHours: '9-19', dailyDigest: false } }]);
     expect(await deliveryPolicyService.set('p', [], 'admin2')).toBeNull();
     expect(m.deleted).toBe(1);
     await expect(deliveryPolicyService.set('p', [{ tag: 'x', mode: 'yolo' }], 'admin2')).rejects.toThrow(/inconnue/);
@@ -168,7 +239,7 @@ describe('fusion automatique', () => {
     m.sessions = [reviewSession({})];
     await deliveryPolicyService.tick();
     expect(m.reviewsRequested).toEqual([]);
-    expect(m.delivered).toEqual([{ worksessionId: 'ws1', taskId: 't1', userId: 'admin1', deploy: false, auto: { tag: 'auto', reviewSessionId: 'rs1', prNumber: 12, riskLevel: 3 } }]);
+    expect(m.delivered).toEqual([{ worksessionId: 'ws1', taskId: 't1', userId: 'admin1', deploy: false, auto: expect.objectContaining({ tag: 'auto', reviewSessionId: 'rs1', prNumber: 12, riskLevel: 3 }) }]);
   });
 
   it("ne fait rien pour une tâche sans l'étiquette, ou aussi étiquetée en manuel", async () => {
@@ -291,8 +362,8 @@ describe('livraison autonome : contrôle attesté, mode par défaut, relecture d
 describe('livraison autonome, lot 2 : niveau de risque et mise en production', () => {
   it('au-dessus du plafond : pas de fusion, une seule demande d’accord par commit (fil, étiquette, notification)', async () => {
     m.policy = policyOf({ rules: [{ tag: 'auto', mode: 'auto_merge' }], maxAutoLevel: 1 });
-    m.riskConfig = { rules: [], ignore: [], size: [] };
-    m.rulesRisk = { level: 2, reasons: ['migration SQL (niveau 2 : back/migrations/1.sql)'] };
+    m.riskConfig = { rules: [{ paths: ['back/migrations/**'], level: 2, reason: 'migration SQL' }], ignore: [], size: [] };
+    m.files = ['back/migrations/1.sql'];
     m.sessions = [reviewSession({ report: '✅ Rien de bloquant\n\nNiveau de risque : 1 — écran' })];
     await deliveryPolicyService.tick();
     await deliveryPolicyService.tick();
@@ -326,5 +397,76 @@ describe('livraison autonome, lot 2 : niveau de risque et mise en production', (
     await deliveryPolicyService.tick();
     expect(m.delivered).toEqual([]);
     expect(m.risks.pr1).toMatchObject({ level: 3 });
+  });
+});
+
+describe('livraison autonome, lot 3 : délai d’opposition, disjoncteur, bilan', () => {
+  const vetoPolicy = (over: Partial<DeliveryPolicy> = {}) => policyOf({ rules: [{ tag: 'auto', mode: 'auto_merge' }], maxAutoLevel: 1, vetoMaxLevel: 2, ...over });
+
+  it('niveau 2 : annonce une fois (fil, « sauf objection », notification), puis part à l’échéance', async () => {
+    m.policy = vetoPolicy();
+    m.sessions = [reviewSession({ report: '✅ Rien de bloquant\n\nNiveau de risque : 2 — OAuth' })];
+    await deliveryPolicyService.tick();
+    await deliveryPolicyService.tick();
+    expect(m.delivered).toEqual([]);
+    expect(m.comments).toHaveLength(1);
+    expect(m.comments[0].body).toContain('sauf objection');
+    expect(m.taskUpdates).toEqual([{ id: 't1', input: { statusTag: 'sauf objection' } }]);
+    expect(m.notified.filter((n) => n.type === 'delivery.veto')).toHaveLength(1);
+    m.risks.pr1.vetoUntil = new Date(Date.now() - 1000);
+    await deliveryPolicyService.tick();
+    expect(m.delivered).toEqual([expect.objectContaining({ auto: expect.objectContaining({ riskLevel: 2 }) })]);
+    expect(m.risks.pr1.autoMergedAt).toBeInstanceOf(Date);
+  });
+
+  it('bloquée par une personne : accord explicite, plus de départ', async () => {
+    m.policy = vetoPolicy();
+    m.sessions = [reviewSession({ report: '✅ Rien de bloquant\n\nNiveau de risque : 2' })];
+    await deliveryPolicyService.tick();
+    await deliveryPolicyService.block('pr1', 'u2', 'à tester sur mon compte');
+    m.risks.pr1.vetoUntil = new Date(Date.now() - 1000);
+    await deliveryPolicyService.tick();
+    expect(m.delivered).toEqual([]);
+    expect(m.comments.some((c) => c.body.includes('Accord demandé'))).toBe(true);
+    expect(m.comments.some((c) => c.body.includes('bloquée'))).toBe(true);
+  });
+
+  it('disjoncteur : dossiers d’une PR en cause remontés (une fois), délai d’opposition suspendu au-delà du seuil', async () => {
+    m.policy = vetoPolicy();
+    m.regressions = [1, 2, 3].map((n) => ({ taskId: `bug${n}`, taskTitle: `Bug ${n}`, pullRequestId: `pr${n}`, files: ['back/src/plan.ts'], recent: true }));
+    m.autoMergedCount = 10;
+    m.prs = [];
+    await deliveryPolicyService.tick();
+    await deliveryPolicyService.tick();
+    expect(m.bumpDirs).toEqual(['back/src', 'back/src', 'back/src']);
+    expect(m.vetoSuspended).toEqual(['p']);
+    expect(m.notified.filter((n) => n.type === 'delivery.failed')).toHaveLength(1);
+  });
+
+  it('un fichier d’un dossier remonté passe d’un niveau', async () => {
+    m.policy = vetoPolicy({ vetoMaxLevel: null });
+    m.bumpDirs = ['back/src'];
+    m.files = ['back/src/plan.ts'];
+    m.sessions = [reviewSession({ report: '✅ Rien de bloquant\n\nNiveau de risque : 1' })];
+    await deliveryPolicyService.tick();
+    expect(m.delivered).toEqual([]);
+    expect(m.risks.pr1).toMatchObject({ level: 2 });
+  });
+
+  it('bilan quotidien : une fois par jour à partir de 8 h (Paris), dans #general', async () => {
+    const p = policyOf({ dailyDigest: true });
+    expect(await deliveryPolicyService.digest(p, new Date('2026-11-29T05:00:00Z'))).toBe(false);
+    expect(await deliveryPolicyService.digest(p, new Date('2026-11-29T08:00:00Z'))).toBe(true);
+    expect(await deliveryPolicyService.digest(p, new Date('2026-11-29T15:00:00Z'))).toBe(false);
+    expect(m.posted).toHaveLength(1);
+    expect(m.posted[0].body).toContain('#501');
+    expect(await deliveryPolicyService.digest(policyOf({ dailyDigest: false }), new Date('2026-11-30T08:00:00Z'))).toBe(false);
+  });
+
+  it('réglages : le délai d’opposition est au-dessus du plafond, plage valide', async () => {
+    await expect(deliveryPolicyService.set('p', [], 'admin1', { defaultMode: 'AUTO_MERGE', maxAutoLevel: 2, vetoMaxLevel: 2 })).rejects.toThrow(/plafond/);
+    await expect(deliveryPolicyService.set('p', [], 'admin1', { defaultMode: 'AUTO_MERGE', maxAutoLevel: 1, vetoMaxLevel: 2, vetoHours: '25-3' })).rejects.toThrow(/Plage/);
+    await deliveryPolicyService.set('p', [], 'admin1', { defaultMode: 'AUTO_MERGE', maxAutoLevel: 1, vetoMaxLevel: 2, vetoMinutes: 45, dailyDigest: true });
+    expect(m.saved.at(-1)).toMatchObject({ opts: { vetoMaxLevel: 2, vetoMinutes: 45, vetoHours: '9-19', dailyDigest: true } });
   });
 });

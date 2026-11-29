@@ -98,6 +98,43 @@ describe.skipIf(!adminUrl)('contrôles attestés (PostgreSQL)', () => {
     expect((await deliveries.getPolicy(project))?.autoDeploySuspendedAt).toBeNull();
   });
 
+  it('lot 3 : délai, blocage, régressions des fusions automatiques, dossiers remontés, bilan', async () => {
+    const { riskService } = await import('./riskService.js');
+    const pr2 = await id(`INSERT INTO pull_requests (project_id, number, url, title, head_branch, status, created_by_type) VALUES ($1, 8, 'u', 'PR auto', 'b2', 'merged', 'human') RETURNING id`, [project]);
+    await riskService.save({ pullRequestId: pr2, sha: 's1', level: 1, rulesLevel: 1, reviewerLevel: 0, reasons: [], files: ['back/src/plan.ts', 'front/a.tsx'] });
+    const until = new Date(Date.now() + 3600_000);
+    expect(await riskService.announceVeto(pr2, 's1', until)).toBe(true);
+    expect(await riskService.announceVeto(pr2, 's1', until)).toBe(false);
+    await riskService.save({ pullRequestId: pr2, sha: 's1', level: 1, rulesLevel: 1, reviewerLevel: 0, reasons: [], files: ['back/src/plan.ts', 'front/a.tsx'] });
+    expect((await riskService.get(pr2))?.vetoUntil).not.toBeNull();
+    expect(await riskService.block(pr2, stan, 'non')).toMatchObject({ blockedById: stan, blockedReason: 'non' });
+    expect(await riskService.unblock(pr2)).toMatchObject({ blockedAt: null, vetoUntil: null });
+    await riskService.markAutoMerged(pr2);
+    expect(await riskService.autoMergedCount(project, 7)).toBe(1);
+    expect(await riskService.autoMergedSince(project, new Date(Date.now() - 60_000))).toEqual([{ number: 8, title: 'PR auto', level: 1 }]);
+
+    // Livraison de fusion de la PR #8, puis tâche « Régression » rattachée.
+    const merge = await id(`INSERT INTO deliveries (project_id, kind, status, pr_number, created_at, finished_at) VALUES ($1, 'merge', 'succeeded', 8, now(), now()) RETURNING id`, [project]);
+    const bug = await id(`INSERT INTO tasks (project_id, title, status, created_by_type, tags) VALUES ($1, 'Plan cassé', 'todo', 'human', ARRAY['Régression']) RETURNING id`, [project]);
+    await pool.query(`INSERT INTO delivery_tasks (task_id, delivery_id, source) VALUES ($1, $2, 'auto')`, [bug, merge]);
+    const other = await id(`INSERT INTO tasks (project_id, title, status, created_by_type, tags) VALUES ($1, 'Qualité coach', 'todo', 'human', ARRAY['qualité']) RETURNING id`, [project]);
+    await pool.query(`INSERT INTO delivery_tasks (task_id, delivery_id, source) VALUES ($1, $2, 'auto')`, [other, merge]);
+    const links = await riskService.regressionsOfAutoMerges(project, 14);
+    expect(links).toEqual([{ taskId: bug, taskTitle: 'Plan cassé', pullRequestId: pr2, files: ['back/src/plan.ts', 'front/a.tsx'] }]);
+    expect(await riskService.addBumps(project, bug, pr2, ['back/src', 'front'], new Date(Date.now() + 86_400_000))).toBe(2);
+    expect(await riskService.addBumps(project, bug, pr2, ['back/src', 'front'], new Date(Date.now() + 86_400_000))).toBe(0);
+    expect((await riskService.activeBumpDirs(project)).sort()).toEqual(['back/src', 'front']);
+
+    await deliveries.setPolicy(project, [], stan, { maxAutoLevel: 1, vetoMaxLevel: 2, vetoMinutes: 20, vetoHours: '8-20', dailyDigest: true });
+    expect(await deliveries.getPolicy(project)).toMatchObject({ vetoMaxLevel: 2, vetoMinutes: 20, vetoHours: '8-20', dailyDigest: true });
+    expect(await deliveries.suspendVeto(project, 'trop de régressions')).toBe(true);
+    expect(await deliveries.suspendVeto(project, 'encore')).toBe(false);
+    expect(await deliveries.claimDigest(project, '2026-11-29')).toBe(true);
+    expect(await deliveries.claimDigest(project, '2026-11-29')).toBe(false);
+    expect(await deliveries.claimDigest(project, '2026-11-30')).toBe(true);
+    expect((await deliveries.autoMergeProjects()).map((p) => p.projectId)).toContain(project);
+  });
+
   it('politique : mode par défaut et relecture de toutes les PR', async () => {
     await deliveries.setPolicy(project, [], stan, { reviewAll: true });
     expect(await deliveries.getPolicy(project)).toMatchObject({ rules: [], defaultMode: 'manual', reviewAll: true, mergeUserId: stan });

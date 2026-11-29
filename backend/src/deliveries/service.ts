@@ -76,6 +76,10 @@ export interface AutoDelivery {
   prNumber: number | null;
   /** Niveau de risque de la PR au commit fusionné (null : pas évalué). */
   riskLevel?: number | null;
+  /** Journal de la livraison : raisons du niveau, contrôle, délai d'opposition écoulé. */
+  riskReasons?: string[];
+  checkSummary?: string;
+  vetoUntil?: Date | null;
 }
 
 type DeployedListener = (event: DeployedEvent) => Promise<void> | void;
@@ -307,7 +311,9 @@ export const deliveryService = {
       await auditService
         .record({ projectId, actor: { label: 'Skipper (politique de livraison)' }, action: 'delivery.auto_merge', targetType: 'delivery', targetId: d.id, targetLabel: status.branch, details: { mergedAs: input.userId, tag: input.auto.tag, reviewSessionId: input.auto.reviewSessionId, prNumber: input.auto.prNumber, sessionId, taskId } })
         .catch(() => undefined);
-      await step(d, `fusion automatique (politique de livraison, étiquette « ${input.auto.tag} ») : relecture par un agent favorable, CI verte ; fusion avec le compte de l'administrateur qui a activé la politique`);
+      const a = input.auto;
+      await step(d, `fusion automatique (politique de livraison${a.tag ? `, étiquette « ${a.tag} »` : ''}) : ${a.checkSummary ?? 'CI verte'}, relecture par un agent favorable${a.riskLevel != null ? `, niveau de risque ${a.riskLevel}` : ''}${a.vetoUntil ? `, délai d'opposition écoulé sans objection` : ''} ; fusion avec le compte de l'administrateur qui a activé la politique`);
+      if (a.riskReasons?.length) await step(d, `raisons du niveau : ${a.riskReasons.join(' ; ')}`.slice(0, 2000));
     } else {
       await auditService.record({ projectId, actor: { userId: input.userId }, action: 'delivery.merge', targetType: 'delivery', targetId: d.id, targetLabel: status.branch, details: { sessionId, taskId, deploy: Boolean(input.deploy) } }).catch(() => undefined);
     }

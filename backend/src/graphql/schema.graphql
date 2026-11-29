@@ -1723,6 +1723,16 @@ type DeliveryPolicy {
   "Mise en production automatique suspendue (retour arrière) : réenregistrer la politique la réarme."
   autoDeploySuspendedAt: DateTime
   autoDeploySuspendedReason: String
+  "Niveaux au-dessus du plafond et au plus celui-ci : partent après un délai d'opposition au lieu d'un accord explicite (null : aucun)."
+  vetoMaxLevel: Int
+  "Durée du délai d'opposition (minutes) et plage horaire où il court (« 9-19 », heure de Paris)."
+  vetoMinutes: Int!
+  vetoHours: String!
+  "Délai d'opposition suspendu par le disjoncteur de confiance : réenregistrer la politique le réarme."
+  vetoSuspendedAt: DateTime
+  vetoSuspendedReason: String
+  "Bilan quotidien des livraisons dans #general (8 h, heure de Paris)."
+  dailyDigest: Boolean!
   "Compte avec lequel Skipper fusionne : l'administrateur qui a enregistré la politique (il doit le rester)."
   mergeUser: User
   updatedAt: DateTime!
@@ -1870,6 +1880,13 @@ type PullRequestRisk {
   reasons: [String!]!
   approvalAskedAt: DateTime
   assessedAt: DateTime!
+  "Délai d'opposition annoncé pour ce commit : la PR part à cette échéance sauf blocage."
+  vetoUntil: DateTime
+  blockedAt: DateTime
+  blockedBy: User
+  blockedReason: String
+  "Fusion automatique lancée par la politique."
+  autoMergedAt: DateTime
 }
 
 "Contrôle attesté : le contrôle du dépôt (.skipper/ci.json de la branche de base) lancé par Skipper sur le commit exact d'une PR, dans un dossier propre."
@@ -3840,7 +3857,11 @@ type Mutation {
   "Configure (ou retire, input null) la commande de déploiement du projet (administrateur)."
   setDeployConfig(projectId: ID!, input: DeployConfigInput): DeployConfig
   "Enregistre la politique de livraison par étiquette (administrateur ; aucune règle, mode par défaut manuel et sans relecture de toutes les PR : retirée). La personne qui enregistre devient le compte de fusion."
-  setDeliveryPolicy(projectId: ID!, rules: [DeliveryPolicyRuleInput!]!, defaultMode: DeliveryPolicyMode, reviewAll: Boolean, maxAutoLevel: Int, autoDeploy: Boolean): DeliveryPolicy
+  setDeliveryPolicy(projectId: ID!, rules: [DeliveryPolicyRuleInput!]!, defaultMode: DeliveryPolicyMode, reviewAll: Boolean, maxAutoLevel: Int, autoDeploy: Boolean, vetoMaxLevel: Int, vetoMinutes: Int, vetoHours: String, dailyDigest: Boolean): DeliveryPolicy
+  "Bloque la fusion automatique d'une PR suivie par la politique de livraison (membre) : elle attendra un accord explicite (« Livrer »)."
+  blockAutoMerge(pullRequestId: ID!, reason: String): TrackedPullRequest!
+  "Lève le blocage : la politique reprend la PR (un nouveau délai d'opposition est annoncé s'il y a lieu)."
+  unblockAutoMerge(pullRequestId: ID!): TrackedPullRequest!
   "Règle les étiquettes qualité et la fenêtre du projet (administrateurs ; reset : défaut), puis recalcule les rattachements."
   setDeliveryQualitySettings(projectId: ID!, tags: [String!], windowHours: Int, reset: Boolean): DeliveryQualitySettings!
   "Corrige à la main le rattachement d'une tâche : à une livraison du projet, à aucune (deliveryId null), ou retour au calcul (reset)."

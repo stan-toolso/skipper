@@ -47,7 +47,7 @@ export interface TrackedPullRequest {
   /** Dernier contrôle attesté (contrôle du dépôt lancé par Skipper sur un commit de la PR, dans un dossier propre). */
   attestedCheck?: AttestedCheck | null;
   /** Niveau de risque évalué par la politique de livraison (0 à 3). */
-  risk?: { level: number; reasons: string[]; sha: string } | null;
+  risk?: { level: number; reasons: string[]; sha: string; vetoUntil?: string | null; blockedAt?: string | null; blockedReason?: string | null; autoMergedAt?: string | null } | null;
   /** Session d'agent rattachée (dossier de la branche, sinon session qui a ouvert la PR) : reçoit la demande de résolution des conflits. */
   session: { id: string; name: string; status: string; activity?: string | null } | null;
 }
@@ -118,6 +118,10 @@ export const TRACKED_PULL_REQUEST_FIELDS = gql`
       level
       reasons
       sha
+      vetoUntil
+      blockedAt
+      blockedReason
+      autoMergedAt
     }
     attestedCheck {
       id
@@ -189,6 +193,10 @@ export const TASK_PULL_REQUEST_FIELDS = gql`
       level
       reasons
       sha
+      vetoUntil
+      blockedAt
+      blockedReason
+      autoMergedAt
     }
     attestedCheck {
       id
@@ -238,6 +246,40 @@ export const UPDATE_PULL_REQUEST = gql`
 export const DELETE_PULL_REQUEST = gql`
   mutation DeletePullRequest($id: ID!) {
     deletePullRequest(id: $id)
+  }
+`;
+
+/** Politique de livraison : bloquer (ou débloquer) la fusion automatique d'une PR. */
+export const BLOCK_AUTO_MERGE = gql`
+  mutation BlockAutoMerge($pullRequestId: ID!, $reason: String) {
+    blockAutoMerge(pullRequestId: $pullRequestId, reason: $reason) {
+      id
+      risk {
+        level
+        reasons
+        sha
+        vetoUntil
+        blockedAt
+        blockedReason
+        autoMergedAt
+      }
+    }
+  }
+`;
+export const UNBLOCK_AUTO_MERGE = gql`
+  mutation UnblockAutoMerge($pullRequestId: ID!) {
+    unblockAutoMerge(pullRequestId: $pullRequestId) {
+      id
+      risk {
+        level
+        reasons
+        sha
+        vetoUntil
+        blockedAt
+        blockedReason
+        autoMergedAt
+      }
+    }
   }
 `;
 

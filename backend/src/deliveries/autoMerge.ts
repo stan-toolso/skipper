@@ -1,4 +1,5 @@
 import { AppError } from '../errors.js';
+import { conversationService } from '../conversations/service.js';
 import { headCommitOf } from '../git/service.js';
 import { log } from '../log.js';
 import { notificationService } from '../notifications/service.js';
@@ -21,7 +22,8 @@ import type { AttestedCheck } from './attestedCheckRepository.js';
 import { attestedChecks } from './attestedChecks.js';
 import { autoMergeDecision, MAX_AUTO_REVIEWS, MAX_CHECK_FAILURES, normalizePolicyRules, policyActive, policyFor, type AutoMergeDecision, type CheckState, type DeliveryPolicy, type DeliveryPolicyMode, type ReviewState } from './policy.js';
 import { deliveryRepository } from './repository.js';
-import { combineRisk, RISK_LABELS, reviewRiskLevel, type RiskLevel } from './risk.js';
+import { assessRisk as assessRiskRules, combineRisk, RISK_LABELS, reviewRiskLevel, type FileChange, type RiskLevel } from './risk.js';
+import { applyBumps, BUMP_DAYS, circuitDecision, digestText, dirOf, parseVetoHours, VETO_TIMEZONE, vetoDeadline } from './veto.js';
 import { riskService, type PullRequestRisk } from './riskService.js';
 import { deliveryService } from './service.js';
 
@@ -73,7 +75,12 @@ export const deliveryPolicyService = {
    * Enregistre la politique d'un projet (administrateur du projet, vérifié par l'appelant). La personne qui enregistre
    * devient le compte de fusion : c'est elle qui accepte que Skipper fusionne en son nom. Sans règle : politique retirée.
    */
-  async set(projectId: string, rules: { tag: string; mode: string }[], userId: string, opts: { defaultMode?: string | null; reviewAll?: boolean | null; maxAutoLevel?: number | null; autoDeploy?: boolean | null } = {}): Promise<DeliveryPolicy | null> {
+  async set(
+    projectId: string,
+    rules: { tag: string; mode: string }[],
+    userId: string,
+    opts: { defaultMode?: string | null; reviewAll?: boolean | null; maxAutoLevel?: number | null; autoDeploy?: boolean | null; vetoMaxLevel?: number | null; vetoMinutes?: number | null; vetoHours?: string | null; dailyDigest?: boolean | null } = {},
+  ): Promise<DeliveryPolicy | null> {
     let normalized;
     try {
       normalized = normalizePolicyRules(rules);
@@ -83,13 +90,26 @@ export const deliveryPolicyService = {
     const defaultMode = (opts.defaultMode ?? 'manual').toLowerCase();
     if (defaultMode !== 'manual' && defaultMode !== 'auto_merge') throw new AppError(`Politique inconnue : ${opts.defaultMode}`);
     const reviewAll = Boolean(opts.reviewAll);
-    if (!normalized.length && defaultMode === 'manual' && !reviewAll) {
+    if (!normalized.length && defaultMode === 'manual' && !reviewAll && !opts.dailyDigest) {
       await deliveryRepository.deletePolicy(projectId);
       return null;
     }
     const maxAutoLevel = opts.maxAutoLevel ?? null;
     if (maxAutoLevel !== null && (!Number.isInteger(maxAutoLevel) || maxAutoLevel < 0 || maxAutoLevel > 3)) throw new AppError('Le niveau de risque maximal va de 0 à 3');
-    return deliveryRepository.setPolicy(projectId, normalized, userId, { defaultMode: defaultMode as DeliveryPolicyMode, reviewAll, maxAutoLevel, autoDeploy: Boolean(opts.autoDeploy) });
+    const vetoMaxLevel = opts.vetoMaxLevel ?? null;
+    if (vetoMaxLevel !== null) {
+      if (!Number.isInteger(vetoMaxLevel) || vetoMaxLevel < 0 || vetoMaxLevel > 3) throw new AppError("Le niveau maximal du délai d'opposition va de 0 à 3");
+      if (maxAutoLevel === null || vetoMaxLevel <= maxAutoLevel) throw new AppError("Le délai d'opposition s'applique aux niveaux au-dessus du plafond de fusion sans personne : choisissez un niveau plus haut que le plafond");
+    }
+    const vetoMinutes = opts.vetoMinutes ?? 30;
+    if (!Number.isInteger(vetoMinutes) || vetoMinutes < 5 || vetoMinutes > 1440) throw new AppError("Le délai d'opposition dure de 5 minutes à 24 heures");
+    const vetoHours = opts.vetoHours?.trim() || '9-19';
+    try {
+      parseVetoHours(vetoHours);
+    } catch (err) {
+      throw new AppError((err as Error).message);
+    }
+    return deliveryRepository.setPolicy(projectId, normalized, userId, { defaultMode: defaultMode as DeliveryPolicyMode, reviewAll, maxAutoLevel, autoDeploy: Boolean(opts.autoDeploy), vetoMaxLevel, vetoMinutes, vetoHours, dailyDigest: Boolean(opts.dailyDigest) });
   },
 
   /** Examine les PR ouvertes d'un projet dont la tâche relève de la fusion automatique. */
@@ -143,7 +163,20 @@ export const deliveryPolicyService = {
     // Niveau de risque : évalué une fois par commit, dès qu'une relecture favorable de ce commit existe.
     const approvedReview = headSha ? reviews.find((r) => r.headSha === headSha && r.done && !r.error && r.verdict === 'approved') : undefined;
     const risk = approvedReview && headSha ? await assessRisk(project, pr, dir, headSha, approvedReview.report ?? null) : null;
-    const decision = autoMergeDecision({ pr, headSha, reviews, authorBusy, deliveryActive, merge, check, maxAutoLevel: policy.maxAutoLevel, riskLevel: risk?.level ?? null });
+    const decision = autoMergeDecision({
+      pr,
+      headSha,
+      reviews,
+      authorBusy,
+      deliveryActive,
+      merge,
+      check,
+      maxAutoLevel: policy.maxAutoLevel,
+      riskLevel: risk?.level ?? null,
+      vetoMaxLevel: policy.vetoMaxLevel,
+      vetoSuspended: Boolean(policy.vetoSuspendedAt),
+      veto: risk ? { until: risk.vetoUntil, blocked: Boolean(risk.blockedAt) } : null,
+    });
     if (decision.action === 'skip' || decision.action === 'wait') {
       if (decision.action === 'wait' && decision.reason.startsWith(`${MAX_AUTO_REVIEWS} relectures`)) await handOver(project, pr, task.id, policy, decision.reason);
       return note(pr, decision);
@@ -169,6 +202,14 @@ export const deliveryPolicyService = {
       return decision;
     }
 
+    // Mise en production enchaînée si la politique le prévoit, que le déploiement est configuré et qu'aucun retour arrière ne l'a suspendue.
+    const deploy = policy.autoDeploy && !policy.autoDeploySuspendedAt && Boolean(await deliveryRepository.getConfig(project.id));
+
+    if (decision.action === 'announce') {
+      await announceVeto(project, pr, task.id, policy, headSha!, risk!, deploy);
+      return note(pr, { action: 'wait', reason: "délai d'opposition annoncé" });
+    }
+
     if (decision.action === 'approval') {
       await askApproval(project, pr, task.id, policy, headSha!, risk);
       return note(pr, { action: 'wait', reason: `niveau de risque ${decision.level ?? 'inconnu'} au-dessus du plafond ${policy.maxAutoLevel} : accord d'une personne (Livrer)` });
@@ -185,9 +226,15 @@ export const deliveryPolicyService = {
       return decision;
     }
     try {
-      // Mise en production enchaînée si la politique le prévoit, que le déploiement est configuré et qu'aucun retour arrière ne l'a suspendue.
-      const deploy = policy.autoDeploy && !policy.autoDeploySuspendedAt && Boolean(await deliveryRepository.getConfig(project.id));
-      await deliveryService.deliver({ worksessionId: ws.id, taskId: task.id, userId: mergeUserId, deploy, auto: { tag: applied.tag ?? '', reviewSessionId: decision.reviewSessionId, prNumber: pr.number, riskLevel: risk?.level ?? null } });
+      const checkLine = check ? `contrôle attesté vert sur ${headSha!.slice(0, 7)}` : 'CI de la forge verte';
+      await deliveryService.deliver({
+        worksessionId: ws.id,
+        taskId: task.id,
+        userId: mergeUserId,
+        deploy,
+        auto: { tag: applied.tag ?? '', reviewSessionId: decision.reviewSessionId, prNumber: pr.number, riskLevel: risk?.level ?? null, riskReasons: risk?.reasons ?? [], checkSummary: checkLine, vetoUntil: risk?.vetoUntil ?? null },
+      });
+      if (risk) await riskService.markAutoMerged(pr.id).catch(() => undefined);
     } catch (err) {
       // Refus immédiat (fichiers non commités, opération git en cours…) : nouvel essai au prochain passage.
       return note(pr, { action: 'wait', reason: `livraison refusée : ${(err as Error).message}` });
@@ -195,6 +242,82 @@ export const deliveryPolicyService = {
     note(pr, decision);
     log.info(`[deliveries] fusion automatique lancée pour la PR #${pr.number} (${project.name})`);
     return decision;
+  },
+
+  /**
+   * Disjoncteur de confiance : chaque régression rattachée à une PR fusionnée sans personne remonte d'un niveau, pour
+   * BUMP_DAYS jours, les dossiers que la PR touchait ; trop de régressions en 7 jours suspendent le délai d'opposition
+   * (les niveaux concernés repassent en accord explicite) jusqu'à ce qu'un administrateur réenregistre la politique.
+   */
+  async circuit(policy: DeliveryPolicy): Promise<void> {
+    const links = await riskService.regressionsOfAutoMerges(policy.projectId, BUMP_DAYS);
+    const until = new Date(Date.now() + BUMP_DAYS * 86_400_000);
+    for (const l of links) {
+      const added = await riskService.addBumps(policy.projectId, l.taskId, l.pullRequestId, [...new Set(l.files.map(dirOf))], until);
+      if (added) log.info(`[deliveries] disjoncteur (${policy.projectId}) : régression « ${l.taskTitle} » → ${added} dossier(s) remonté(s) d'un niveau`);
+    }
+    if (policy.vetoSuspendedAt || policy.vetoMaxLevel == null) return;
+    const recent = await riskService.regressionsOfAutoMerges(policy.projectId, 7);
+    const verdict = circuitDecision({ autoMerged: await riskService.autoMergedCount(policy.projectId, 7), regressions: new Set(recent.map((r) => r.taskId)).size });
+    if (!verdict.trip || !(await deliveryRepository.suspendVeto(policy.projectId, verdict.reason))) return;
+    log.warn(`[deliveries] disjoncteur (${policy.projectId}) : délai d'opposition suspendu (${verdict.reason})`);
+    void notificationService.notify({ type: 'delivery.failed', title: "Délai d'opposition suspendu", message: `${verdict.reason} : les PR concernées attendent un accord explicite. Réenregistrez la politique pour le réarmer.`, link: `/projects/${policy.projectId}/deliveries`, projectId: policy.projectId });
+  },
+
+  /** Bilan quotidien (à partir de 8 h, heure de Paris, une fois par jour) dans le canal #general du projet. */
+  async digest(policy: DeliveryPolicy, now = new Date()): Promise<boolean> {
+    if (!policy.dailyDigest) return false;
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: VETO_TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+    if (Number(get('hour')) < 8) return false;
+    const day = `${get('year')}-${get('month')}-${get('day')}`;
+    if (!(await deliveryRepository.claimDigest(policy.projectId, day))) return false;
+    const project = await projectService.get(policy.projectId);
+    const since = new Date(now.getTime() - 86_400_000);
+    const autoMerges = await riskService.autoMergedSince(policy.projectId, since);
+    const deliveries = await deliveryRepository.list({ projectId: policy.projectId, limit: 200 });
+    const recent = deliveries.filter((d) => (d.finishedAt ?? d.createdAt) >= since);
+    const merges7 = deliveries.filter((d) => d.kind === 'merge' && d.status === 'succeeded' && (d.finishedAt ?? d.createdAt) >= new Date(now.getTime() - 7 * 86_400_000)).length;
+    const auto7 = await riskService.autoMergedCount(policy.projectId, 7);
+    const open = await riskService.openOfProject(policy.projectId);
+    const regressions = await riskService.regressionsOfAutoMerges(policy.projectId, 1);
+    const text = digestText({
+      projectName: project.name,
+      since,
+      autoMerges,
+      humanMerges: Math.max(0, recent.filter((d) => d.kind === 'merge' && d.status === 'succeeded').length - autoMerges.length),
+      deploys: recent.filter((d) => d.kind === 'deploy' && d.status !== 'queued' && d.status !== 'running').map((d) => ({ sha: d.sha, status: d.status, error: d.error })),
+      awaitingApproval: open.filter((r) => r.approvalAskedAt && !r.vetoUntil).map((r) => ({ number: r.number, title: r.title, level: r.level })),
+      vetoPending: open.filter((r) => r.vetoUntil && r.vetoUntil > now && !r.blockedAt).map((r) => ({ number: r.number, title: r.title, until: r.vetoUntil! })),
+      blocked: open.filter((r) => r.blockedAt).map((r) => ({ number: r.number, title: r.title, reason: r.blockedReason ?? 'bloquée par une personne' })),
+      regressions: [...new Map(regressions.map((r) => [r.taskId, { id: r.taskId, title: r.taskTitle }])).values()],
+      autoShare7d: merges7 ? Math.min(1, auto7 / merges7) : null,
+      suspended: [policy.vetoSuspendedAt ? `délai d'opposition suspendu : ${policy.vetoSuspendedReason ?? ''}` : '', policy.autoDeploySuspendedAt ? `mise en production automatique suspendue : ${policy.autoDeploySuspendedReason ?? ''}` : ''].filter(Boolean),
+    });
+    if (!text) return false;
+    const channel = await conversationService.resolve(policy.projectId, 'general').catch(() => null);
+    if (!channel) {
+      log.warn(`[deliveries] bilan quotidien de ${project.name} : pas de canal #general`);
+      return false;
+    }
+    await conversationService.post(channel.id, text, { type: 'agent', sessionId: null, name: 'Skipper (livraisons)' });
+    return true;
+  },
+
+  /** Une personne bloque la fusion automatique d'une PR : elle attendra un accord explicite (« Livrer »). */
+  async block(pullRequestId: string, userId: string, reason: string | null): Promise<void> {
+    const pr = await trackedPullRequestService.get(pullRequestId);
+    const risk = (await riskService.block(pr.id, userId, reason?.trim() || null)) ?? null;
+    if (!risk) throw new AppError("Cette pull request n'est pas suivie par la politique de livraison");
+    if (pr.taskId) {
+      const user = await userService.get(userId).catch(() => null);
+      await taskService.addComment(pr.taskId, `**Fusion automatique bloquée** par ${user?.name ?? 'une personne'}${reason?.trim() ? ` : ${reason.trim()}` : ''}. La PR #${pr.number ?? '?'} attend un accord explicite (« Livrer »).`, { type: 'agent', sessionId: null, name: 'Skipper (politique de livraison)' }).catch(() => undefined);
+      await taskService.update(pr.taskId, { statusTag: 'accord MEP' }).catch(() => undefined);
+    }
+  },
+
+  async unblock(pullRequestId: string): Promise<void> {
+    await riskService.unblock(pullRequestId);
   },
 
   /** Fin d'un contrôle attesté : un échec revient au développeur ; puis nouveau passage sur le projet. */
@@ -225,7 +348,9 @@ export const deliveryPolicyService = {
     ticking = true;
     try {
       for (const policy of await deliveryRepository.autoMergeProjects()) {
+        await this.circuit(policy).catch((err) => log.warn(`[deliveries] disjoncteur du projet ${policy.projectId}`, err));
         await this.evaluateProject(policy.projectId, policy).catch((err) => log.warn(`[deliveries] politique de livraison du projet ${policy.projectId}`, err));
+        await this.digest(policy).catch((err) => log.warn(`[deliveries] bilan quotidien du projet ${policy.projectId}`, err));
       }
     } finally {
       ticking = false;
@@ -314,16 +439,36 @@ async function assessRisk(project: { id: string; gitBranch?: string | null }, pr
   const saved = await riskService.get(pr.id);
   if (saved && saved.sha === sha) return saved;
   const base = pr.baseBranch || project.gitBranch || 'main';
+  const changes = await riskService.changes(dir, base, sha).catch(() => [] as FileChange[]);
   let rules: { level: RiskLevel; reasons: string[] } | null = null;
   try {
     const config = await riskService.configFor(dir, base);
-    if (config) rules = await riskService.assessRules(dir, base, sha, config);
+    if (config) rules = assessRiskRules(config, changes);
   } catch (err) {
     rules = { level: 3, reasons: [`règles de risque illisibles : ${(err as Error).message}`] };
   }
   const reviewer = reviewRiskLevel(report);
-  const combined = combineRisk(rules, reviewer) ?? { level: 3 as RiskLevel, reasons: ['niveau de risque inconnu : ni règles du dépôt (.skipper/risk.json), ni niveau rendu par le relecteur'] };
-  return riskService.save({ pullRequestId: pr.id, sha, level: combined.level, rulesLevel: rules?.level ?? null, reviewerLevel: reviewer?.level ?? null, reasons: combined.reasons });
+  let combined = combineRisk(rules, reviewer) ?? { level: 3 as RiskLevel, reasons: ['niveau de risque inconnu : ni règles du dépôt (.skipper/risk.json), ni niveau rendu par le relecteur'] };
+  // Disjoncteur : dossiers touchés par une régression récente d'une fusion automatique, +1.
+  combined = applyBumps(combined, changes.map((c) => c.path), await riskService.activeBumpDirs(pr.projectId).catch(() => []));
+  return riskService.save({ pullRequestId: pr.id, sha, level: combined.level, rulesLevel: rules?.level ?? null, reviewerLevel: reviewer?.level ?? null, reasons: combined.reasons, files: changes.map((c) => c.path) });
+}
+
+/** Délai d'opposition : annonce une fois par commit (fil de la tâche, notification) l'heure à laquelle la PR partira. */
+async function announceVeto(project: { id: string; name: string }, pr: TrackedPullRequest, taskId: string, policy: DeliveryPolicy, sha: string, risk: PullRequestRisk, deploy: boolean): Promise<void> {
+  const until = vetoDeadline(new Date(), policy.vetoMinutes, policy.vetoHours);
+  if (!(await riskService.announceVeto(pr.id, sha, until))) return;
+  const at = new Intl.DateTimeFormat('fr-FR', { timeZone: VETO_TIMEZONE, weekday: 'long', hour: '2-digit', minute: '2-digit' }).format(until);
+  const level = risk.level as RiskLevel;
+  const body = [
+    `**Part ${at} sauf objection** · PR #${pr.number ?? '?'} « ${pr.title} » : contrôle vert, relecture favorable, niveau de risque **${level} (${RISK_LABELS[level]})**. Skipper la ${deploy ? 'fusionnera et la mettra en production' : 'fusionnera'} à cette heure-là.`,
+    risk.reasons.length ? `Raisons du niveau :\n${risk.reasons.map((r) => `- ${r}`).join('\n')}` : '',
+    "Pour l'arrêter : « Bloquer la fusion automatique » dans le menu de la PR (page Pull requests ou tâche). Elle attendra alors un accord explicite.",
+  ].filter(Boolean).join('\n\n');
+  await taskService.addComment(taskId, body, { type: 'agent', sessionId: null, name: 'Skipper (politique de livraison)' }).catch((err) => log.warn("[deliveries] annonce du délai d'opposition", err));
+  await taskService.update(taskId, { statusTag: 'sauf objection' }).catch(() => undefined);
+  void notificationService.notify({ type: 'delivery.veto', title: `PR #${pr.number ?? '?'} part ${at} sauf objection (niveau ${level})`, message: `${project.name} · ${pr.title}`, link: `/tasks/${taskId}`, projectId: project.id });
+  log.info(`[deliveries] PR #${pr.number ?? '?'} (${project.name}) : niveau ${level}, délai d'opposition jusqu'à ${until.toISOString()}`);
 }
 
 /** Niveau au-dessus du plafond : une demande par commit (fil de la tâche, étiquette « accord MEP », notification). */

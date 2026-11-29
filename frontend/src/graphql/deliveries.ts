@@ -270,6 +270,12 @@ export interface DeliveryPolicy {
   autoDeploy: boolean;
   autoDeploySuspendedAt: string | null;
   autoDeploySuspendedReason: string | null;
+  vetoMaxLevel: number | null;
+  vetoMinutes: number;
+  vetoHours: string;
+  vetoSuspendedAt: string | null;
+  vetoSuspendedReason: string | null;
+  dailyDigest: boolean;
   /** Compte avec lequel Skipper fusionne : l'administrateur qui a enregistré la politique. */
   mergeUser: { id: string; name: string } | null;
   updatedAt: string;
@@ -288,6 +294,12 @@ export const DELIVERY_POLICY = gql`
       autoDeploy
       autoDeploySuspendedAt
       autoDeploySuspendedReason
+      vetoMaxLevel
+      vetoMinutes
+      vetoHours
+      vetoSuspendedAt
+      vetoSuspendedReason
+      dailyDigest
       mergeUser {
         id
         name
@@ -411,8 +423,8 @@ export const SET_TASK_DELIVERY = gql`
 `;
 
 export const SET_DELIVERY_POLICY = gql`
-  mutation SetDeliveryPolicy($projectId: ID!, $rules: [DeliveryPolicyRuleInput!]!, $defaultMode: DeliveryPolicyMode, $reviewAll: Boolean, $maxAutoLevel: Int, $autoDeploy: Boolean) {
-    setDeliveryPolicy(projectId: $projectId, rules: $rules, defaultMode: $defaultMode, reviewAll: $reviewAll, maxAutoLevel: $maxAutoLevel, autoDeploy: $autoDeploy) {
+  mutation SetDeliveryPolicy($projectId: ID!, $rules: [DeliveryPolicyRuleInput!]!, $defaultMode: DeliveryPolicyMode, $reviewAll: Boolean, $maxAutoLevel: Int, $autoDeploy: Boolean, $vetoMaxLevel: Int, $vetoMinutes: Int, $vetoHours: String, $dailyDigest: Boolean) {
+    setDeliveryPolicy(projectId: $projectId, rules: $rules, defaultMode: $defaultMode, reviewAll: $reviewAll, maxAutoLevel: $maxAutoLevel, autoDeploy: $autoDeploy, vetoMaxLevel: $vetoMaxLevel, vetoMinutes: $vetoMinutes, vetoHours: $vetoHours, dailyDigest: $dailyDigest) {
       rules {
         tag
         mode
@@ -423,6 +435,12 @@ export const SET_DELIVERY_POLICY = gql`
       autoDeploy
       autoDeploySuspendedAt
       autoDeploySuspendedReason
+      vetoMaxLevel
+      vetoMinutes
+      vetoHours
+      vetoSuspendedAt
+      vetoSuspendedReason
+      dailyDigest
       mergeUser {
         id
         name

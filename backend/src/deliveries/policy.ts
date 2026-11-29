@@ -36,6 +36,16 @@ export interface DeliveryPolicy {
   /** Mise en production automatique suspendue (retour arrière, vérification en échec) : une personne la réarme en réenregistrant la politique. */
   autoDeploySuspendedAt: Date | null;
   autoDeploySuspendedReason: string | null;
+  /** Niveaux au-dessus du plafond et au plus celui-ci : délai d'opposition au lieu d'un accord explicite (null : aucun). */
+  vetoMaxLevel: number | null;
+  /** Durée du délai d'opposition, et plage horaire où il court (« 9-19 », heure de Paris). */
+  vetoMinutes: number;
+  vetoHours: string;
+  /** Délai d'opposition suspendu par le disjoncteur de confiance (retour à l'accord explicite). */
+  vetoSuspendedAt: Date | null;
+  vetoSuspendedReason: string | null;
+  /** Bilan quotidien des livraisons dans #general. */
+  dailyDigest: boolean;
   /** Compte avec lequel Skipper fusionne : l'administrateur du projet qui a enregistré la politique. */
   mergeUserId: string | null;
   updatedAt: Date;
@@ -122,6 +132,12 @@ export interface AutoMergeInput {
   maxAutoLevel?: number | null;
   /** Niveau de risque du commit courant (règles du dépôt et relecteur, le plus haut ; null : inconnu). */
   riskLevel?: number | null;
+  /** Délai d'opposition : niveau maximal concerné (null : aucun) et suspension par le disjoncteur. */
+  vetoMaxLevel?: number | null;
+  vetoSuspended?: boolean;
+  /** État du délai pour le commit courant : échéance annoncée (null : pas encore), blocage par une personne. */
+  veto?: { until: Date | null; blocked: boolean } | null;
+  now?: Date;
 }
 
 export type AutoMergeDecision =
@@ -130,6 +146,7 @@ export type AutoMergeDecision =
   | { action: 'check' }
   | { action: 'review' }
   | { action: 'approval'; level: number | null; reviewSessionId: string }
+  | { action: 'announce'; level: number; reviewSessionId: string }
   | { action: 'merge'; reviewSessionId: string };
 
 /** Que faire maintenant d'une PR suivie par la politique (fusion automatique, ou relecture seule) ? */
@@ -162,7 +179,14 @@ export function autoMergeDecision(input: AutoMergeInput): AutoMergeDecision {
     if (!merge) return { action: 'skip', reason: 'relue favorablement ; livraison manuelle' };
     if (ci !== 'success') return { action: 'wait', reason: ci === 'pending' ? 'CI en cours' : 'aucun check de CI sur la pull request' };
     // Au-dessus du plafond (ou niveau inconnu alors qu'il y a un plafond) : une personne décide (bouton « Livrer »).
-    if (input.maxAutoLevel != null && (input.riskLevel == null || input.riskLevel > input.maxAutoLevel)) return { action: 'approval', level: input.riskLevel ?? null, reviewSessionId: approved.sessionId };
+    if (input.maxAutoLevel != null && (input.riskLevel == null || input.riskLevel > input.maxAutoLevel)) {
+      // Délai d'opposition : la PR part d'elle-même à l'échéance annoncée, sauf blocage par une personne.
+      const veto = input.veto;
+      const vetoable = input.riskLevel != null && input.vetoMaxLevel != null && input.riskLevel <= input.vetoMaxLevel && !input.vetoSuspended && !veto?.blocked;
+      if (!vetoable) return { action: 'approval', level: input.riskLevel ?? null, reviewSessionId: approved.sessionId };
+      if (!veto?.until) return { action: 'announce', level: input.riskLevel!, reviewSessionId: approved.sessionId };
+      if ((input.now ?? new Date()) < veto.until) return { action: 'wait', reason: `délai d'opposition jusqu'à ${veto.until.toISOString()}` };
+    }
     return { action: 'merge', reviewSessionId: approved.sessionId };
   }
   // Une relecture de ce commit a déjà conclu sans accord : on attend un nouveau commit (corrections), pas une autre relecture.

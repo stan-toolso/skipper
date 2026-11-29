@@ -51,6 +51,7 @@ const icons: Record<string, string> = {
   'delivery.succeeded': 'bi-rocket-takeoff',
   'delivery.failed': 'bi-rocket-takeoff',
   'delivery.approval': 'bi-person-raised-hand',
+  'delivery.veto': 'bi-hourglass-split',
 };
 
 const BROWSER_KEY = 'skipper.notifications.browser';
