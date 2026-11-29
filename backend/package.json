@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "tsx watch --env-file=../.env src/index.ts",
     "start": "node --env-file=../.env dist/index.js",
-    "build": "node scripts/check-schema.mjs && tsc -p tsconfig.json && mkdir -p dist/graphql dist/db/migrations && cp src/graphql/schema.graphql dist/graphql/ && cp src/db/migrations/*.sql dist/db/migrations/ && mkdir -p dist/previews dist/sharedPages && cp src/previews/annotate-client.js dist/previews/ && cp src/sharedPages/comment-client.js src/sharedPages/slides-client.js src/sharedPages/widget-client.js dist/sharedPages/",
+    "build": "node scripts/check-schema.mjs && tsc -p tsconfig.json && rm -rf dist/db/migrations && mkdir -p dist/graphql dist/db/migrations && cp src/graphql/schema.graphql dist/graphql/ && cp src/db/migrations/*.sql dist/db/migrations/ && mkdir -p dist/previews dist/sharedPages && cp src/previews/annotate-client.js dist/previews/ && cp src/sharedPages/comment-client.js src/sharedPages/slides-client.js src/sharedPages/widget-client.js dist/sharedPages/",
     "typecheck": "node scripts/check-schema.mjs && tsc -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",
