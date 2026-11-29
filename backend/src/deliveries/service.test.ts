@@ -33,6 +33,8 @@ const m = vi.hoisted(() => ({
   createdTasks: [] as Array<{ title: string; priority: string }>,
   checkConfig: null as { command: string; timeoutSeconds: number } | null,
   checkStatus: 'passed' as string,
+  completeTasks: [] as boolean[],
+  sent: [] as Array<{ id: string; text: string }>,
 }));
 
 const unique = () => Object.assign(new Error('duplicate key'), { code: '23505' });
@@ -132,7 +134,10 @@ vi.mock('../worksessions/repository.js', () => ({
   },
 }));
 vi.mock('../sessions/service.js', () => ({
-  sessionService: { get: async (id: string) => ({ id, projectId: 'p', worksessionId: 'ws1', status: 'running', activity: m.busy ? 'busy' : 'idle' }) },
+  sessionService: {
+    get: async (id: string) => ({ id, projectId: 'p', worksessionId: 'ws1', status: 'running', activity: m.busy ? 'busy' : 'idle' }),
+    sendMessage: async (id: string, text: string) => void m.sent.push({ id, text }),
+  },
 }));
 vi.mock('../sessions/repository.js', () => ({ sessionRepository: { list: async () => [{ id: 's1', config: {} }] } }));
 vi.mock('../sessions/events.js', () => ({
@@ -186,8 +191,9 @@ vi.mock('../git/pullRequests.js', () => {
       list: async () => m.openPrs,
       draft: async () => ({ title: 'Titre', body: 'Corps' }),
       get: async () => ({ ...base, ...(m.prStates.length > 1 ? m.prStates.shift() : m.prStates[0]) }),
-      merge: async (_p: string, userId: string, number: number) => {
+      merge: async (_p: string, userId: string, number: number, _method: string, cleanup: { completeTasks?: boolean }) => {
         m.merged.push({ userId, number });
+        m.completeTasks.push(Boolean(cleanup?.completeTasks));
         return { pullRequest: { ...base, state: 'MERGED' }, sha: 'feedbeef00', warnings: [], deletedWorksessionIds: [], completedTaskIds: [] };
       },
       ciStatus: async (_p: string, _u: string, ref: string) => {
@@ -239,7 +245,7 @@ const pending = { state: 'PENDING', checks: [{ name: 'Tests', state: 'PENDING', 
 const red = { state: 'FAILURE', checks: [{ name: 'Tests', state: 'FAILURE', url: null }] };
 
 beforeEach(() => {
-  Object.assign(m, { deliveries: [], config: null, seq: 0, operation: null, changes: [], openPrs: [], prStates: [{ checksState: 'SUCCESS' }], ciStates: [ok], merged: [], opened: 0, conflicts: [], commands: [], exitCode: 0, events: [], busy: false, ahead: 1, notices: [], trackedPrs: [], links: [], contained: new Set(), deployedEvents: [], verifyFails: false, suspended: [], previousSha: null, createdTasks: [], checkConfig: null, checkStatus: 'passed' });
+  Object.assign(m, { deliveries: [], config: null, seq: 0, operation: null, changes: [], openPrs: [], prStates: [{ checksState: 'SUCCESS' }], ciStates: [ok], merged: [], opened: 0, conflicts: [], commands: [], exitCode: 0, events: [], busy: false, ahead: 1, notices: [], trackedPrs: [], links: [], contained: new Set(), deployedEvents: [], verifyFails: false, suspended: [], previousSha: null, createdTasks: [], checkConfig: null, checkStatus: 'passed', completeTasks: [], sent: [] });
   setDeliveryTimingsForTests({ pollMs: 1, graceMs: 20, verifyPollMs: 1, verifyMinuteMs: 5 });
 });
 
@@ -306,6 +312,9 @@ describe('Livrer', () => {
     await deliveryService.deliver({ worksessionId: 'ws1', taskId: 't1', userId: 'admin1', deploy: false, auto: { tag: 'auto', reviewSessionId: 'rs1', prNumber: 42 } });
     await deliveryService.settle();
     expect(m.merged).toEqual([{ userId: 'admin1', number: 42 }]);
+    // La tâche n'est pas terminée d'office ; la session du dossier reçoit la suite.
+    expect(m.completeTasks).toEqual([false]);
+    expect(m.sent).toEqual([expect.objectContaining({ id: 's1', text: expect.stringContaining('[Fusion automatique]') })]);
     expect(m.deliveries.filter((d) => d.kind === 'deploy')).toEqual([]);
     expect(m.audits).toEqual([expect.objectContaining({ action: 'delivery.auto_merge', actor: { label: 'Skipper (politique de livraison)' }, details: expect.objectContaining({ mergedAs: 'admin1', tag: 'auto', reviewSessionId: 'rs1' }) })]);
     expect(m.events.map(([, msg]) => msg).join('\n')).toMatch(/fusion automatique/);
