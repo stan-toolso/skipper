@@ -251,6 +251,10 @@ export type DeliveryPolicyMode = 'MANUAL' | 'AUTO_MERGE';
 
 export interface DeliveryPolicy {
   rules: { tag: string; mode: DeliveryPolicyMode }[];
+  /** Mode des tâches qu'aucune règle ne désigne. */
+  defaultMode: DeliveryPolicyMode;
+  /** Contrôler et relire aussi les PR des tâches manuelles (sans les fusionner). */
+  reviewAll: boolean;
   /** Compte avec lequel Skipper fusionne : l'administrateur qui a enregistré la politique. */
   mergeUser: { id: string; name: string } | null;
   updatedAt: string;
@@ -263,6 +267,8 @@ export const DELIVERY_POLICY = gql`
         tag
         mode
       }
+      defaultMode
+      reviewAll
       mergeUser {
         id
         name
@@ -386,12 +392,14 @@ export const SET_TASK_DELIVERY = gql`
 `;
 
 export const SET_DELIVERY_POLICY = gql`
-  mutation SetDeliveryPolicy($projectId: ID!, $rules: [DeliveryPolicyRuleInput!]!) {
-    setDeliveryPolicy(projectId: $projectId, rules: $rules) {
+  mutation SetDeliveryPolicy($projectId: ID!, $rules: [DeliveryPolicyRuleInput!]!, $defaultMode: DeliveryPolicyMode, $reviewAll: Boolean) {
+    setDeliveryPolicy(projectId: $projectId, rules: $rules, defaultMode: $defaultMode, reviewAll: $reviewAll) {
       rules {
         tag
         mode
       }
+      defaultMode
+      reviewAll
       mergeUser {
         id
         name

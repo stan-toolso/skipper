@@ -57,6 +57,7 @@ import type { DeliveryTaskLink } from '../deliveries/qualityRepository.js';
 import type { Delivery, DeployConfig, DeployConfigInput } from '../deliveries/types.js';
 import { deliveryPolicyService } from '../deliveries/autoMerge.js';
 import type { DeliveryPolicy, DeliveryPolicyRule } from '../deliveries/policy.js';
+import type { AttestedCheck } from '../deliveries/attestedCheckRepository.js';
 import { ciVerdict } from '../git/pullRequests.js';
 import { requestGitConflictResolution } from '../git/conflicts.js';
 import { reviewService } from '../reviews/service.js';
@@ -664,7 +665,12 @@ export const resolvers = {
     pullRequest: (r: SessionReview) => (r.pullRequestId ? trackedPullRequestService.get(r.pullRequestId).catch(() => null) : null),
     task: async (r: SessionReview, _: unknown, ctx: Ctx) => (r.taskId ? (await loadersOf(ctx).task(r.taskId)) ?? null : null),
   },
+  AttestedCheck: {
+    status: (c: AttestedCheck) => c.status.toUpperCase(),
+    source: (c: AttestedCheck) => c.source.toUpperCase(),
+  },
   TrackedPullRequest: {
+    attestedCheck: async (pr: TrackedPullRequest, _: unknown, ctx: Ctx) => (await loadersOf(ctx).attestedCheck(pr.id)) ?? null,
     project: (pr: TrackedPullRequest, _: unknown, ctx: Ctx) => loadersOf(ctx).project(pr.projectId),
     task: (pr: TrackedPullRequest) => (pr.taskId ? taskService.get(pr.taskId).catch(() => null) : null),
     status: (pr: TrackedPullRequest) => pr.status.toUpperCase(),
@@ -715,6 +721,7 @@ export const resolvers = {
   },
   DeliveryPolicy: {
     mergeUser: (p: DeliveryPolicy, _: unknown, ctx: Ctx) => userOrNull(ctx, p.mergeUserId),
+    defaultMode: (p: DeliveryPolicy) => p.defaultMode.toUpperCase(),
   },
   DeliveryPolicyRule: {
     mode: (r: DeliveryPolicyRule) => r.mode.toUpperCase(),
@@ -1830,9 +1837,9 @@ export const resolvers = {
       await requireProject(ctx, args.projectId, 'admin');
       return deliveryService.setConfig(args.projectId, args.input ?? null, requireUser(ctx).id);
     },
-    setDeliveryPolicy: async (_: unknown, args: { projectId: string; rules: { tag: string; mode: string }[] }, ctx: Ctx) => {
+    setDeliveryPolicy: async (_: unknown, args: { projectId: string; rules: { tag: string; mode: string }[]; defaultMode?: string | null; reviewAll?: boolean | null }, ctx: Ctx) => {
       await requireProject(ctx, args.projectId, 'admin');
-      return deliveryPolicyService.set(args.projectId, args.rules, requireUser(ctx).id);
+      return deliveryPolicyService.set(args.projectId, args.rules, requireUser(ctx).id, { defaultMode: args.defaultMode, reviewAll: args.reviewAll });
     },
     setDeliveryQualitySettings: async (_: unknown, args: { projectId: string; tags?: string[] | null; windowHours?: number | null; reset?: boolean | null }, ctx: Ctx) => {
       await requireProject(ctx, args.projectId, 'admin');

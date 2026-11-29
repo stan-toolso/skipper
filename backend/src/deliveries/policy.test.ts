@@ -82,3 +82,38 @@ describe('décision de fusion automatique', () => {
     expect(autoMergeDecision(input({ pr: { status: 'merged', isDraft: false, checksState: 'SUCCESS' } })).action).toBe('skip');
   });
 });
+
+describe('livraison autonome : contrôle attesté et relecture seule', () => {
+  it('mode par défaut et politique active', async () => {
+    const { policyActive } = await import('./policy.js');
+    expect(policyFor([], ['x'], 'auto_merge')).toEqual({ mode: 'auto_merge', tag: null });
+    expect(policyFor([{ tag: 'decision', mode: 'manual' }], ['decision'], 'auto_merge')).toEqual({ mode: 'manual', tag: 'decision' });
+    expect(policyActive({ rules: [], defaultMode: 'manual', reviewAll: false })).toBe(false);
+    expect(policyActive({ rules: [], defaultMode: 'manual', reviewAll: true })).toBe(true);
+    expect(policyActive({ rules: [], defaultMode: 'auto_merge', reviewAll: false })).toBe(true);
+  });
+
+  it('contrôle d’abord, puis relecture ; rouge ou en cours : attente ; erreur : une reprise', () => {
+    expect(autoMergeDecision(input({ check: { status: 'missing', attempts: 0 } }))).toEqual({ action: 'check' });
+    expect(autoMergeDecision(input({ check: { status: 'running', attempts: 1 }, reviews: [review()] })).action).toBe('wait');
+    expect(autoMergeDecision(input({ check: { status: 'failed', attempts: 1 }, reviews: [review()] }))).toMatchObject({ action: 'wait', reason: expect.stringMatching(/rouge/) });
+    expect(autoMergeDecision(input({ check: { status: 'error', attempts: 1 } }))).toEqual({ action: 'check' });
+    expect(autoMergeDecision(input({ check: { status: 'error', attempts: 2 } })).action).toBe('wait');
+    expect(autoMergeDecision(input({ check: { status: 'missing', attempts: 0, failures: 5 } })).action).toBe('wait');
+    expect(autoMergeDecision(input({ check: { status: 'passed', attempts: 1 } }))).toEqual({ action: 'review' });
+  });
+
+  it('le contrôle attesté vert tient lieu de CI absente, jamais d’une CI rouge ou en cours', () => {
+    const ok = { check: { status: 'passed' as const, attempts: 1 }, reviews: [review()] };
+    expect(autoMergeDecision(input({ ...ok, pr: { status: 'open', isDraft: false, checksState: null } }))).toEqual({ action: 'merge', reviewSessionId: 'r1' });
+    expect(autoMergeDecision(input({ ...ok, pr: { status: 'open', isDraft: false, checksState: 'PENDING' } })).action).toBe('wait');
+    expect(autoMergeDecision(input({ ...ok, pr: { status: 'open', isDraft: false, checksState: 'FAILURE' } })).action).toBe('wait');
+    // Sans contrôle attesté, l'absence de CI ne vaut toujours pas feu vert.
+    expect(autoMergeDecision(input({ reviews: [review()], pr: { status: 'open', isDraft: false, checksState: null } })).action).toBe('wait');
+  });
+
+  it('relecture seule (tâche manuelle) : jamais de fusion', () => {
+    expect(autoMergeDecision(input({ merge: false, reviews: [review()] }))).toMatchObject({ action: 'skip' });
+    expect(autoMergeDecision(input({ merge: false }))).toEqual({ action: 'review' });
+  });
+});

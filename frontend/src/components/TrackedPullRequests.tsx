@@ -14,6 +14,7 @@ import {
   STAGE_LABELS,
   TRACKED_PR_REFETCH,
   UPDATE_PULL_REQUEST,
+  type AttestedCheck,
   type PullRequestStage,
   type TrackedPullRequest,
   type TrackedPullRequestSummary,
@@ -48,7 +49,30 @@ export function TrackedPullRequestIndicators({ pr }: { pr: TrackedPullRequestSum
     return work ? <span className="small text-secondary">{work}</span> : null;
   }
   if (pr.status !== 'OPEN') return null;
-  return <PullRequestIndicators pr={{ number: pr.number ?? 0, title: pr.title, url: pr.url, state: 'OPEN', isDraft: pr.isDraft, mergeable: pr.mergeable ?? 'UNKNOWN', reviewDecision: pr.reviewDecision, checksState: pr.checksState, headRefName: '', baseRefName: '' }} showState={false} />;
+  return (
+    <>
+      <PullRequestIndicators pr={{ number: pr.number ?? 0, title: pr.title, url: pr.url, state: 'OPEN', isDraft: pr.isDraft, mergeable: pr.mergeable ?? 'UNKNOWN', reviewDecision: pr.reviewDecision, checksState: pr.checksState, headRefName: '', baseRefName: '' }} showState={false} />
+      {pr.attestedCheck && <AttestedCheckBadge check={pr.attestedCheck} />}
+    </>
+  );
+}
+
+const ATTESTED: Record<AttestedCheck['status'], { icon: string; cls: string; label: string }> = {
+  RUNNING: { icon: 'bi-hourglass-split', cls: 'text-secondary', label: 'en cours' },
+  PASSED: { icon: 'bi-shield-check', cls: 'text-success', label: 'vert' },
+  FAILED: { icon: 'bi-shield-x', cls: 'text-danger', label: 'rouge' },
+  ERROR: { icon: 'bi-shield-exclamation', cls: 'text-warning', label: "n'a pas pu s'exécuter" },
+};
+
+/** Contrôle attesté du dernier commit contrôlé : lancé par Skipper lui-même, il tient lieu de CI pour la politique de livraison. */
+export function AttestedCheckBadge({ check }: { check: AttestedCheck }) {
+  const a = ATTESTED[check.status];
+  const title = `Contrôle attesté par Skipper (${check.command ?? '?'}) sur ${check.sha.slice(0, 7)} : ${a.label}${check.seconds != null ? `, ${check.seconds} s` : ''}${check.source === 'PR_OPEN' ? ' (lancé à l’ouverture de la PR, dossier sans modification)' : ''}`;
+  return (
+    <span className={`small ms-1 ${a.cls}`} title={title} aria-label={title}>
+      <i className={`bi ${a.icon}`} />
+    </span>
+  );
 }
 
 /** Fenêtre à ouvrir pour une PR suivie : son détail GitHub, ou sa création quand elle est en préparation. */

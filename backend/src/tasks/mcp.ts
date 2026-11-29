@@ -13,6 +13,7 @@ import type { DeliveryTaskLink } from '../deliveries/qualityRepository.js';
 import { describeCi, pullRequestService, type MergeMethod } from '../git/pullRequests.js';
 import type { MergeApproval } from '../pullRequests/mergeApproval.js';
 import { localCheck, localCheckRefusal } from '../pullRequests/localCheck.js';
+import { attestedChecks } from '../deliveries/attestedChecks.js';
 import { foreignRepoOf, trackedPullRequestService } from '../pullRequests/service.js';
 import { describePullRequest, pullRequestRef, PR_STAGES, SETTABLE_PR_STATUSES, type PullRequestStage, type TrackedPullRequest, type TrackedPullRequestStatus } from '../pullRequests/types.js';
 import { traceSessionEvent } from '../sessions/events.js';
@@ -421,7 +422,10 @@ export function createTasksMcpServer(project: Project, sessionId: string, sessio
             const account = accounts ? await gitAccountFor(accounts, project.gitUrl) : null;
             const ci = await pullRequestService.ciStatus(project.id, account?.userId ?? s.ownerId, target);
             const lines = ci.checks.map((c) => `- ${c.name} : ${c.state}${c.url ? ` (${c.url})` : ''}`);
-            return [`${target} @ ${ci.sha.slice(0, 7)} : ${describeCi(ci)}`, ...lines].join('\n');
+            const attested = ci.sha ? await attestedChecks.find(project.id, ci.sha).catch(() => null) : null;
+            const label = { running: 'en cours', passed: 'vert', failed: 'rouge', error: "n'a pas pu s'exécuter" } as const;
+            const attestedLine = attested ? `Contrôle attesté par Skipper (${attested.command ?? '?'}) : ${label[attested.status]}${attested.seconds != null ? `, ${attested.seconds} s` : ''}` : '';
+            return [`${target} @ ${ci.sha.slice(0, 7)} : ${describeCi(ci)}`, ...lines, attestedLine].filter(Boolean).join('\n');
           }),
       ),
 
@@ -494,7 +498,11 @@ export function createTasksMcpServer(project: Project, sessionId: string, sessio
             // (path) n'est pas celui du projet : le contrôle du projet ne s'y applique pas.
             if (!force && !path?.trim()) {
               const ws = await worksessionService.get(s.worksessionId);
-              const refusal = localCheckRefusal(await localCheck.run(project, worksessionPath(project, ws)));
+              const dir = worksessionPath(project, ws);
+              const result = await localCheck.run(project, dir);
+              // Lancé par Skipper dans un dossier sans modification : vaut contrôle attesté du commit (politique de livraison).
+              await attestedChecks.recordPrOpenResult(project, { repoDir: dir, baseBranch: base?.trim() || project.gitBranch || 'main', branch: ws.branch, result });
+              const refusal = localCheckRefusal(result);
               if (refusal) throw new Error(refusal);
             }
             const pr = await trackedPullRequestService.open({ projectId: project.id, worksessionId: s.worksessionId }, account?.userId ?? s.ownerId, { title, body, base, draft, path }, { taskId: task_id, note }, prActor);

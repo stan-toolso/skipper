@@ -5,8 +5,11 @@ import type { ReviewVerdict } from '../reviews/types.js';
  * Politique de livraison d'un projet, par étiquette de tâche (pur, sans dépendance à la base : testé).
  * - `manual` (défaut, et prioritaire) : une personne fusionne (bouton « Livrer », fusion à la main).
  * - `auto_merge` : Skipper fusionne la PR suivie de la tâche quand (1) la PR est ouverte et prête (pas brouillon),
- *   (2) une relecture par un agent (backend/src/reviews) du commit courant du dossier de travail est favorable
- *   (« ✅ Rien de bloquant »), (3) la CI est verte. La relecture est demandée d'office par Skipper.
+ *   (2) le contrôle attesté du commit courant est vert (si le dépôt en déclare un, `attestedChecks.ts`), (3) une
+ *   relecture par un agent (backend/src/reviews) de ce commit est favorable (« ✅ Rien de bloquant »), (4) la CI est
+ *   verte (ou absente quand le contrôle attesté la remplace). Contrôle et relecture sont demandés d'office par Skipper.
+ * `defaultMode` s'applique aux tâches qu'aucune règle ne désigne ; `reviewAll` fait contrôler et relire aussi les PR des
+ * tâches manuelles (sans les fusionner) : les corrections reviennent d'office à la session du développeur.
  * Le déploiement n'est jamais automatique : il reste soumis à l'accord d'une personne.
  */
 
@@ -22,6 +25,10 @@ export interface DeliveryPolicyRule {
 export interface DeliveryPolicy {
   projectId: string;
   rules: DeliveryPolicyRule[];
+  /** Mode des tâches qu'aucune règle ne désigne (défaut : manuel). Une étiquette manuelle l'emporte toujours. */
+  defaultMode: DeliveryPolicyMode;
+  /** Contrôler et relire aussi les PR des tâches en livraison manuelle (sans les fusionner). */
+  reviewAll: boolean;
   /** Compte avec lequel Skipper fusionne : l'administrateur du projet qui a enregistré la politique. */
   mergeUserId: string | null;
   updatedAt: Date;
@@ -31,6 +38,10 @@ export interface DeliveryPolicy {
 export const MAX_POLICY_RULES = 20;
 /** Relectures automatiques au plus par pull request (une par commit relu) : au-delà, une personne prend la main. */
 export const MAX_AUTO_REVIEWS = 3;
+/** Lancements du contrôle attesté d'un même commit (le premier, puis les reprises après une erreur d'exécution). */
+export const MAX_CHECK_ATTEMPTS = 2;
+/** Contrôles attestés rouges au plus par pull request (commits distincts) : au-delà, une personne prend la main. */
+export const MAX_CHECK_FAILURES = 5;
 
 const tagKey = (tag: string) => tag.trim().toLowerCase();
 
@@ -50,14 +61,28 @@ export function normalizePolicyRules(input: { tag: string; mode: string }[]): De
   return rules;
 }
 
-/** Politique applicable à une tâche d'après ses étiquettes : `manual` l'emporte sur `auto_merge` ; aucune règle : manuel. */
-export function policyFor(rules: DeliveryPolicyRule[], tags: string[]): { mode: DeliveryPolicyMode; tag: string | null } {
+/** Politique applicable à une tâche d'après ses étiquettes : `manual` l'emporte sur `auto_merge` ; aucune règle : `defaultMode` (manuel par défaut). */
+export function policyFor(rules: DeliveryPolicyRule[], tags: string[], defaultMode: DeliveryPolicyMode = 'manual'): { mode: DeliveryPolicyMode; tag: string | null } {
   const keys = new Set(tags.map(tagKey));
   const matching = rules.filter((r) => keys.has(tagKey(r.tag)));
   const manual = matching.find((r) => r.mode === 'manual');
   if (manual) return { mode: 'manual', tag: manual.tag };
   const auto = matching.find((r) => r.mode === 'auto_merge');
-  return auto ? { mode: 'auto_merge', tag: auto.tag } : { mode: 'manual', tag: null };
+  return auto ? { mode: 'auto_merge', tag: auto.tag } : { mode: defaultMode, tag: null };
+}
+
+/** La politique fait-elle travailler Skipper sur ce projet (fusion automatique possible, ou relecture de toutes les PR) ? */
+export function policyActive(policy: Pick<DeliveryPolicy, 'rules' | 'defaultMode' | 'reviewAll'> | null | undefined): boolean {
+  return Boolean(policy && (policy.reviewAll || policy.defaultMode === 'auto_merge' || policy.rules.some((r) => r.mode === 'auto_merge')));
+}
+
+/** Contrôle attesté du commit courant, vu par la décision. */
+export interface CheckState {
+  status: 'missing' | 'running' | 'passed' | 'failed' | 'error';
+  /** Lancements déjà faits pour ce commit. */
+  attempts: number;
+  /** Contrôles rouges de la pull request, tous commits confondus. */
+  failures?: number;
 }
 
 /** Une relecture par un agent du dossier de travail de la PR. */
@@ -80,28 +105,47 @@ export interface AutoMergeInput {
   authorBusy: boolean;
   /** Une livraison est déjà en cours pour ce dossier. */
   deliveryActive: boolean;
+  /** La tâche est en fusion automatique (false : relue seulement, `reviewAll`). Défaut : true. */
+  merge?: boolean;
+  /** Contrôle attesté du commit courant ; null ou absent : le dépôt n'en déclare pas. */
+  check?: CheckState | null;
 }
 
 export type AutoMergeDecision =
   | { action: 'skip'; reason: string }
   | { action: 'wait'; reason: string }
+  | { action: 'check' }
   | { action: 'review' }
   | { action: 'merge'; reviewSessionId: string };
 
-/** Que faire maintenant d'une PR dont la tâche est en fusion automatique ? */
+/** Que faire maintenant d'une PR suivie par la politique (fusion automatique, ou relecture seule) ? */
 export function autoMergeDecision(input: AutoMergeInput): AutoMergeDecision {
-  const { pr } = input;
+  const { pr, check } = input;
+  const merge = input.merge !== false;
   if (pr.status !== 'open') return { action: 'skip', reason: "la pull request n'est pas ouverte" };
   if (pr.isDraft) return { action: 'wait', reason: 'pull request en brouillon' };
   if (input.deliveryActive) return { action: 'wait', reason: 'livraison déjà en cours' };
   if (input.authorBusy) return { action: 'wait', reason: "l'agent de la branche est au travail" };
   if (!input.headSha) return { action: 'wait', reason: 'commit courant inconnu' };
-  const ci = ciVerdict(pr.checksState);
-  if (ci === 'failure') return { action: 'wait', reason: 'CI rouge' };
+  const forge = ciVerdict(pr.checksState);
+  if (forge === 'failure') return { action: 'wait', reason: 'CI rouge' };
+  // Contrôle attesté d'abord : inutile de faire relire un commit dont les tests échouent.
+  if (check) {
+    if (check.status === 'missing') {
+      if ((check.failures ?? 0) >= MAX_CHECK_FAILURES) return { action: 'wait', reason: `${MAX_CHECK_FAILURES} contrôles attestés rouges : une personne prend la main` };
+      return { action: 'check' };
+    }
+    if (check.status === 'running') return { action: 'wait', reason: 'contrôle attesté en cours' };
+    if (check.status === 'failed') return { action: 'wait', reason: 'contrôle attesté rouge : en attente de corrections' };
+    if (check.status === 'error') return check.attempts < MAX_CHECK_ATTEMPTS ? { action: 'check' } : { action: 'wait', reason: "le contrôle attesté n'a pas pu s'exécuter : une personne prend la main" };
+  }
+  // Sans check sur la forge, le contrôle attesté vert tient lieu de CI.
+  const ci = forge === 'none' && check?.status === 'passed' ? 'success' : forge;
   const current = input.reviews.filter((r) => r.headSha === input.headSha);
   if (current.some((r) => !r.done)) return { action: 'wait', reason: 'relecture en cours' };
   const approved = current.find((r) => r.verdict === 'approved' && !r.error);
   if (approved) {
+    if (!merge) return { action: 'skip', reason: 'relue favorablement ; livraison manuelle' };
     if (ci !== 'success') return { action: 'wait', reason: ci === 'pending' ? 'CI en cours' : 'aucun check de CI sur la pull request' };
     return { action: 'merge', reviewSessionId: approved.sessionId };
   }

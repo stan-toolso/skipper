@@ -1,16 +1,25 @@
 import { pool } from '../db/pool.js';
 import { toJson } from '../db/json.js';
-import type { DeliveryPolicy, DeliveryPolicyRule } from './policy.js';
+import type { DeliveryPolicy, DeliveryPolicyMode, DeliveryPolicyRule } from './policy.js';
 import type { Delivery, DeliveryKind, DeliveryStatus, DeliveryStep, DeployConfig, DeployConfigInput } from './types.js';
 
 interface PolicyRow {
   project_id: string;
   rules: DeliveryPolicyRule[] | null;
+  default_mode: string | null;
+  review_all: boolean | null;
   merge_user_id: string | null;
   updated_at: Date;
 }
 
-const toPolicy = (r: PolicyRow): DeliveryPolicy => ({ projectId: r.project_id, rules: Array.isArray(r.rules) ? r.rules : [], mergeUserId: r.merge_user_id, updatedAt: r.updated_at });
+const toPolicy = (r: PolicyRow): DeliveryPolicy => ({
+  projectId: r.project_id,
+  rules: Array.isArray(r.rules) ? r.rules : [],
+  defaultMode: r.default_mode === 'auto_merge' ? 'auto_merge' : 'manual',
+  reviewAll: Boolean(r.review_all),
+  mergeUserId: r.merge_user_id,
+  updatedAt: r.updated_at,
+});
 
 interface Row {
   id: string;
@@ -242,18 +251,18 @@ export const deliveryRepository = {
     return rows[0] ? toPolicy(rows[0]) : null;
   },
 
-  /** Projets dont la politique a au moins une règle de fusion automatique. */
+  /** Projets dont la politique fait travailler Skipper : une règle ou le mode par défaut en fusion automatique, ou la relecture de toutes les PR. */
   async autoMergeProjects(): Promise<DeliveryPolicy[]> {
-    const { rows } = await pool.query<PolicyRow>(`SELECT * FROM delivery_policies WHERE rules @> '[{"mode": "auto_merge"}]'::jsonb`);
+    const { rows } = await pool.query<PolicyRow>(`SELECT * FROM delivery_policies WHERE rules @> '[{"mode": "auto_merge"}]'::jsonb OR default_mode = 'auto_merge' OR review_all`);
     return rows.map(toPolicy);
   },
 
-  async setPolicy(projectId: string, rules: DeliveryPolicyRule[], mergeUserId: string): Promise<DeliveryPolicy> {
+  async setPolicy(projectId: string, rules: DeliveryPolicyRule[], mergeUserId: string, opts: { defaultMode?: DeliveryPolicyMode; reviewAll?: boolean } = {}): Promise<DeliveryPolicy> {
     const { rows } = await pool.query<PolicyRow>(
-      `INSERT INTO delivery_policies (project_id, rules, merge_user_id, updated_at) VALUES ($1, $2::jsonb, $3, now())
-       ON CONFLICT (project_id) DO UPDATE SET rules = EXCLUDED.rules, merge_user_id = EXCLUDED.merge_user_id, updated_at = now()
+      `INSERT INTO delivery_policies (project_id, rules, merge_user_id, default_mode, review_all, updated_at) VALUES ($1, $2::jsonb, $3, $4, $5, now())
+       ON CONFLICT (project_id) DO UPDATE SET rules = EXCLUDED.rules, merge_user_id = EXCLUDED.merge_user_id, default_mode = EXCLUDED.default_mode, review_all = EXCLUDED.review_all, updated_at = now()
        RETURNING *`,
-      [projectId, toJson(rules), mergeUserId],
+      [projectId, toJson(rules), mergeUserId, opts.defaultMode ?? 'manual', Boolean(opts.reviewAll)],
     );
     return toPolicy(rows[0]);
   },
