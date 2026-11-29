@@ -31,8 +31,8 @@ export interface AddMenuProject {
 }
 
 /**
- * Menu « ⋮ » d'un projet (nouvelle session, workflow, pages du projet, modification et suppression pour les
- * administrateurs) ou d'une session (ouvrir, ses fichiers, un terminal dans son dossier, arrêter, renommer,
+ * Menu « ⋮ » d'un projet (créer : session, planification, workflow ; pages de travail ; configuration et ses entrées
+ * les plus utiles ; modification et suppression pour les administrateurs) ou d'une session (ouvrir, ses fichiers, un terminal dans son dossier, arrêter, renommer,
  * archiver, supprimer). Le « + » de la sous-barre ouvre le même menu pour le dossier affiché.
  */
 export default function AddMenu({ projectId, project, session, onClose }: { projectId: string; project?: AddMenuProject | null; session?: AddMenuSession | null; onClose: () => void }) {
@@ -115,34 +115,17 @@ export default function AddMenu({ projectId, project, session, onClose }: { proj
       </div>
     );
   }
+  // Menu d'un projet, dans l'ordre de la navigation : créer, puis les pages de travail, puis la configuration et ses
+  // entrées les plus utiles, enfin l'administration. La fenêtre dédiée n'a de sens que sur ordinateur (depuis Skipper
+  // complet, et pas pour l'espace personnel, dont les chats couvrent tous les projets).
+  const base = `/projects/${projectId}`;
+  const page = (to: string, icon: string, label: string) => (
+    <Link to={to} className="wb-pop-item" onClick={onClose}>
+      <i className={`bi ${icon} wb-icon`} /> {label}
+    </Link>
+  );
   return (
     <div className="wb-pop" onClick={(e) => e.stopPropagation()}>
-      {/* Fenêtre dédiée au projet : seulement depuis Skipper complet, et pas pour l'espace personnel (ses chats couvrent tous les projets). */}
-      {!projectWindowId && project && !project.isPersonal && (
-        <>
-          <button
-            type="button"
-            className="wb-pop-item"
-            title="Ouvre une fenêtre où tout se limite à ce projet : sidebar, notifications, messages, recherche"
-            onClick={() => {
-              onClose();
-              openProjectWindow(projectId);
-            }}
-          >
-            <i className="bi bi-window-plus wb-icon" /> Ouvrir dans une nouvelle fenêtre
-          </button>
-          <div className="wb-pop-sep" />
-        </>
-      )}
-      <Link to={`/projects/${projectId}/files`} className="wb-pop-item" onClick={onClose}>
-        <i className="bi bi-folder2-open wb-icon" /> Fichiers
-      </Link>
-      {project && !project.isPersonal && (
-        <Link to={`/projects/${projectId}/settings`} className="wb-pop-item" onClick={onClose}>
-          <i className="bi bi-gear wb-icon" /> Configuration
-        </Link>
-      )}
-      <div className="wb-pop-sep" />
       <button
         type="button"
         className="wb-pop-item"
@@ -153,31 +136,33 @@ export default function AddMenu({ projectId, project, session, onClose }: { proj
       >
         <i className="bi bi-chat-dots wb-icon" /> Nouvelle session
       </button>
-      <Link to={`/projects/${projectId}/schedules?new=1`} className="wb-pop-item" onClick={onClose}>
-        <i className="bi bi-alarm wb-icon" /> Nouvelle planification
-      </Link>
-      <Link to={`/projects/${projectId}/workflows?new=1`} className="wb-pop-item" onClick={onClose}>
-        <i className="bi bi-diagram-3 wb-icon" /> Nouveau workflow
-      </Link>
+      {page(`${base}/schedules?new=1`, 'bi-alarm', 'Nouvelle planification')}
+      {page(`${base}/workflows?new=1`, 'bi-diagram-3', 'Nouveau workflow')}
       <div className="wb-pop-sep" />
-      <Link to={`/projects/${projectId}/tasks`} className="wb-pop-item" onClick={onClose}>
-        <i className="bi bi-check2-square wb-icon" /> Tâches
-      </Link>
-      <Link to={`/projects/${projectId}/vault`} className="wb-pop-item" onClick={onClose}>
-        <i className="bi bi-shield-lock wb-icon" /> Coffre
-      </Link>
-      <Link to={`/projects/${projectId}/context`} className="wb-pop-item" onClick={onClose}>
-        <i className="bi bi-journal-text wb-icon" /> Contexte
-      </Link>
-      <Link to={`/projects/${projectId}/schedules`} className="wb-pop-item" onClick={onClose}>
-        <i className="bi bi-alarm wb-icon" /> Planifications
-      </Link>
-      <Link to={`/projects/${projectId}/workflows`} className="wb-pop-item" onClick={onClose}>
-        <i className="bi bi-diagram-3 wb-icon" /> Workflows
-      </Link>
-      <Link to={`/projects/${projectId}/history`} className="wb-pop-item" onClick={onClose}>
-        <i className="bi bi-clock-history wb-icon" /> Historique
-      </Link>
+      {page(base, 'bi-speedometer2', 'Tableau de bord')}
+      {page(`${base}/tasks`, 'bi-check2-square', 'Tâches')}
+      {!project?.isPersonal && page(`${base}/conversations`, 'bi-chat-left-text', 'Conversations')}
+      {page(`${base}/files`, 'bi-folder2-open', 'Fichiers')}
+      {!projectWindowId && project && !project.isPersonal && (
+        <button
+          type="button"
+          className="wb-pop-item d-none d-md-flex"
+          title="Ouvre une fenêtre où tout se limite à ce projet : sidebar, notifications, messages, recherche"
+          onClick={() => {
+            onClose();
+            openProjectWindow(projectId);
+          }}
+        >
+          <i className="bi bi-window-plus wb-icon" /> Ouvrir dans une nouvelle fenêtre
+        </button>
+      )}
+      <div className="wb-pop-sep" />
+      {project && !project.isPersonal && page(`${base}/settings`, 'bi-gear', 'Configuration')}
+      {page(`${base}/context`, 'bi-journal-text', 'Contexte')}
+      {page(`${base}/vault`, 'bi-shield-lock', 'Coffre')}
+      {page(`${base}/schedules`, 'bi-alarm', 'Planifications')}
+      {!project?.isPersonal && page(`${base}/workflows`, 'bi-diagram-3', 'Workflows')}
+      {page(`${base}/history`, 'bi-clock-history', 'Historique')}
       {project?.canManage && (
         <>
           <div className="wb-pop-sep" />

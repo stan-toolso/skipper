@@ -8,6 +8,8 @@ import { effectiveTabs } from '../lib/projectTabs';
 import { usePollingQuery } from '../lib/usePollingQuery';
 import { useSessionLauncher } from './SessionLauncher';
 import { openProjectWindow, projectWindowId } from '../lib/projectWindow';
+import { useIsMobile } from '../lib/useMediaQuery';
+import PagePicker from './PagePicker';
 
 export type ProjectTab = 'overview' | 'conversations' | 'chats' | 'repo' | 'files' | 'tasks' | 'artifacts' | 'agents' | 'pullRequests' | 'deliveries' | 'context' | 'vault' | 'env' | 'schedules' | 'workflows' | 'history' | 'audit' | 'usage' | 'members' | 'settings' | 'edit' | 'pages' | 'taskStatuses' | `page:${string}`;
 
@@ -120,9 +122,14 @@ export interface ProjectHeaderProject {
 }
 
 /**
- * En-tête commun des pages d'un projet : retour à la liste, nom, description, actions (nouvelle session, modifier,
- * actions propres à la page), puis la barre d'onglets qui mène aux pages du projet (aperçu, tâches, contexte, coffre…).
- * Les onglets sont des liens : chaque page garde sa route et son onglet du workbench.
+ * En-tête commun des pages d'un projet : retour à la liste, nom, description, actions (nouvelle session, configuration,
+ * actions propres à la page), puis la barre d'onglets qui mène aux pages de travail du projet (tableau de bord, tâches,
+ * conversations…). Les onglets sont des liens : chaque page garde sa route et son onglet du workbench.
+ *
+ * Sur mobile (useIsMobile), l'en-tête tient en deux lignes : le nom et « Nouvelle session », puis un sélecteur de page
+ * (PagePicker) qui ouvre une feuille listant toutes les pages, avec « Configuration » en bas ; les actions propres à la
+ * page viennent en dessous. Ni retour « Projets », ni description, ni fenêtre dédiée : pas la place, et le tiroir de
+ * la sidebar mène déjà aux projets.
  */
 export default function ProjectHeader({ project, active, actions }: { project: ProjectHeaderProject; active: ProjectTab; actions?: ReactNode }) {
   if (useContext(ProjectConfigContext)) return <ConfigSectionHeader active={active} actions={actions} />;
@@ -131,20 +138,23 @@ export default function ProjectHeader({ project, active, actions }: { project: P
 
 /** Titre d'une section de la configuration (le nom du projet et le menu sont dans ProjectConfigShell). */
 function ConfigSectionHeader({ active, actions }: { active: ProjectTab; actions?: ReactNode }) {
+  const mobile = useIsMobile();
   const item = CONFIG_ITEMS.find((t) => t.key === active);
+  // Sur mobile, le sélecteur « Configuration › Section » du cadre nomme déjà la section : seul son sous-titre reste.
   return (
-    <div className="d-flex align-items-start justify-content-between flex-wrap gap-2 mb-3">
+    <div className="d-flex align-items-start justify-content-between flex-wrap gap-2 mb-3 project-config-section">
       <div style={{ flex: '1 1 280px', minWidth: 0 }}>
-        <h2 className="h4 mb-0">{item?.label}</h2>
+        {!mobile && <h2 className="h4 mb-0">{item?.label}</h2>}
         {item?.title && <div className="small text-secondary">{item.title}</div>}
       </div>
-      {actions && <div className="d-flex gap-2 flex-wrap align-items-center">{actions}</div>}
+      {actions && <div className="d-flex gap-2 flex-wrap align-items-center ms-auto">{actions}</div>}
     </div>
   );
 }
 
 function WorkHeader({ project, active, actions }: { project: ProjectHeaderProject; active: ProjectTab; actions?: ReactNode }) {
   const { openNewSession } = useSessionLauncher();
+  const mobile = useIsMobile();
   const canWrite = project.myRole === 'ADMIN' || project.myRole === 'MEMBER';
   const guest = project.myRole === 'GUEST';
   const personal = Boolean(project.isPersonal);
@@ -154,58 +164,95 @@ function WorkHeader({ project, active, actions }: { project: ProjectHeaderProjec
   // « Fichiers » : seulement pour un projet sans dépôt git (sinon « Dépôt » montre les fichiers, et le checkout principal n'est pas où l'on travaille).
   const projectTabs = tabsData?.project && !tabsData.project.gitUrl ? WORK_TABS : WORK_TABS.filter((t) => t.key !== 'files');
   const tabs = personal ? PERSONAL_TABS : guest ? GUEST_TABS : effectiveTabs(projectTabs, tabsData?.project?.tabs, tabsData?.project?.pages ?? []);
+  const linkOf = (t: ProjectTabItem) => (t.absolute ? t.path : `/projects/${project.id}${t.path}`);
+  const badgeOf = (t: ProjectTabItem) => (t.key === 'conversations' && !personal ? <UnreadBadge projectId={project.id} /> : null);
+  const title = personal ? 'Mon espace personnel' : project.name;
+  const configLink = !personal && !guest ? `/projects/${project.id}/settings` : null;
+  const editLink = personal && project.myRole === 'ADMIN' ? `/projects/${project.id}/edit` : null;
   return (
-    <>
-      <div className="d-flex align-items-start justify-content-between flex-wrap gap-2 mb-2">
-        <div style={{ flex: '1 1 320px', minWidth: 0 }}>
-          {personal ? (
-            <Link to="/" className="small">
-              ← Tableau de bord
-            </Link>
-          ) : projectWindowId || guest ? null : (
-            <Link to="/projects" className="small">
-              ← Projets
-            </Link>
-          )}
-          <h1 className="h3 mb-0">{personal ? 'Mon espace personnel' : project.name}</h1>
-          {personal ? <div className="text-secondary">Vos sessions, chats et tâches, à vous seul ; les agents y ont accès à tous vos projets.</div> : project.description && <div className="text-secondary">{project.description}</div>}
+    <div className="project-head">
+      <div className="project-head-row">
+        <div className="project-head-title">
+          {!mobile &&
+            (personal ? (
+              <Link to="/" className="small">
+                ← Tableau de bord
+              </Link>
+            ) : projectWindowId || guest ? null : (
+              <Link to="/projects" className="small">
+                ← Projets
+              </Link>
+            ))}
+          <h1 className="h3 mb-0 project-head-name" title={title}>
+            {title}
+          </h1>
+          {!mobile && (personal ? <div className="text-secondary">Vos sessions, chats et tâches, à vous seul ; les agents y ont accès à tous vos projets.</div> : project.description && <div className="text-secondary">{project.description}</div>)}
         </div>
-        <div className="d-flex gap-2 flex-wrap align-items-center">
+        <div className="project-head-actions">
           {canWrite && (
             <Button size="sm" onClick={() => openNewSession({ projectId: project.id })}>
               <i className="bi bi-plus-lg me-1" /> Nouvelle session
             </Button>
           )}
-          {!personal && !projectWindowId && !guest && (
+          {!mobile && !personal && !projectWindowId && !guest && (
             <Button size="sm" variant="outline-secondary" onClick={() => openProjectWindow(project.id)} title="Ouvrir dans une nouvelle fenêtre dédiée à ce projet : sidebar, notifications, messages et recherche limités au projet" aria-label="Ouvrir dans une nouvelle fenêtre">
               <i className="bi bi-window-plus" />
             </Button>
           )}
-          {personal
-            ? project.myRole === 'ADMIN' && (
-                <Button as={Link as any} to={`/projects/${project.id}/edit`} size="sm" variant="outline-secondary">
-                  Modifier
-                </Button>
-              )
-            : !guest && (
-                <Button as={Link as any} to={`/projects/${project.id}/settings`} size="sm" variant="outline-secondary" title="Configuration du projet : réglages, membres, agents, contexte, coffre, planifications, consommation…">
-                  <i className="bi bi-gear me-1" /> Configuration
-                </Button>
-              )}
-          {actions}
+          {!mobile && editLink && (
+            <Button as={Link as any} to={editLink} size="sm" variant="outline-secondary">
+              Modifier
+            </Button>
+          )}
+          {!mobile && configLink && (
+            <Button as={Link as any} to={configLink} size="sm" variant="outline-secondary" title="Configuration du projet : réglages, membres, agents, contexte, coffre, planifications, consommation…">
+              <i className="bi bi-gear me-1" /> Configuration
+            </Button>
+          )}
+          {!mobile && actions}
         </div>
       </div>
-      <Nav variant="tabs" className="project-tabs mb-3" activeKey={active}>
-        {tabs.map((t) => (
-          <Nav.Item key={t.key}>
-            <Nav.Link as={Link as any} to={t.absolute ? t.path : `/projects/${project.id}${t.path}`} eventKey={t.key} title={t.title}>
-              <i className={`bi ${t.icon} me-1`} />
-              {t.label}
-              {t.key === 'conversations' && !personal && <UnreadBadge projectId={project.id} />}
-            </Nav.Link>
-          </Nav.Item>
-        ))}
-      </Nav>
-    </>
+      {mobile ? (
+        <>
+          {/* Une seule page et rien d'autre à proposer (invité : les conversations) : pas de sélecteur. */}
+          {(tabs.length > 1 || configLink || editLink) && (
+            <PagePicker
+              className="project-head-picker"
+              title={title}
+              active={active}
+              groups={[{ items: tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon, to: linkOf(t), title: t.title, badge: badgeOf(t) })) }]}
+              footer={
+                configLink ? (
+                  <Link to={configLink} className="pnav-item" title="Configuration du projet : réglages, membres, agents, contexte, coffre, planifications, consommation…">
+                    <i className="bi bi-gear pnav-item-icon" />
+                    <span className="pnav-item-label">Configuration</span>
+                    <i className="bi bi-chevron-right pnav-item-go" />
+                  </Link>
+                ) : editLink ? (
+                  <Link to={editLink} className="pnav-item">
+                    <i className="bi bi-pencil pnav-item-icon" />
+                    <span className="pnav-item-label">Modifier</span>
+                    <i className="bi bi-chevron-right pnav-item-go" />
+                  </Link>
+                ) : null
+              }
+            />
+          )}
+          {actions && <div className="project-head-page-actions">{actions}</div>}
+        </>
+      ) : (
+        <Nav variant="tabs" className="project-tabs mb-3" activeKey={active}>
+          {tabs.map((t) => (
+            <Nav.Item key={t.key}>
+              <Nav.Link as={Link as any} to={linkOf(t)} eventKey={t.key} title={t.title}>
+                <i className={`bi ${t.icon} me-1`} />
+                {t.label}
+                {badgeOf(t)}
+              </Nav.Link>
+            </Nav.Item>
+          ))}
+        </Nav>
+      )}
+    </div>
   );
 }
