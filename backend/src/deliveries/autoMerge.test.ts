@@ -3,7 +3,7 @@ import type { DeliveryPolicy } from './policy.js';
 
 const m = vi.hoisted(() => ({
   policy: null as DeliveryPolicy | null,
-  saved: [] as Array<{ rules: unknown; userId: string }>,
+  saved: [] as Array<{ rules: unknown; userId: string; opts?: unknown }>,
   deleted: 0,
   prs: [] as Array<Record<string, unknown>>,
   tasks: {} as Record<string, { id: string; tags: string[] }>,
@@ -15,6 +15,13 @@ const m = vi.hoisted(() => ({
   delivered: [] as Array<Record<string, unknown>>,
   deliverError: null as string | null,
   notified: [] as Array<{ type: string }>,
+  checkConfig: null as { command: string; timeoutSeconds: number } | null,
+  checks: {} as Record<string, { status: string; attempts: number; pullRequestId: string | null }>,
+  failedChecks: 0,
+  started: [] as Array<{ sha: string; command: string }>,
+  sent: [] as Array<{ id: string; text: string }>,
+  taskUpdates: [] as Array<{ id: string; input: unknown }>,
+  devSession: { id: 'dev1' } as { id: string } | null,
 }));
 
 vi.mock('../git/service.js', () => ({ headCommitOf: async () => m.head }));
@@ -23,7 +30,7 @@ vi.mock('../projects/service.js', () => ({ projectService: { get: async () => ({
 vi.mock('../pullRequests/service.js', () => ({
   projectRepoName: () => 'acme/app',
   foreignRepoOf: (pr: { repo: string }, repo: string) => (pr.repo.toLowerCase() === repo ? null : { owner: 'x', name: 'y' }),
-  trackedPullRequestService: { list: async () => m.prs },
+  trackedPullRequestService: { list: async () => m.prs, get: async (id: string) => m.prs.find((p) => p.id === id) },
 }));
 vi.mock('../reviews/service.js', () => ({
   reviewService: {
@@ -35,7 +42,24 @@ vi.mock('../reviews/service.js', () => ({
   },
 }));
 vi.mock('../sessions/repository.js', () => ({ sessionRepository: { list: async () => m.sessions } }));
+vi.mock('../sessions/service.js', () => ({ sessionService: { sendMessage: async (id: string, text: string) => void m.sent.push({ id, text }) } }));
+vi.mock('../pullRequests/conflicts.js', () => ({ pullRequestSession: async () => m.devSession }));
 vi.mock('../tasks/repository.js', () => ({ taskRepository: { findById: async (id: string) => m.tasks[id] ?? null } }));
+vi.mock('../tasks/service.js', () => ({ taskService: { update: async (id: string, input: unknown) => void m.taskUpdates.push({ id, input }) } }));
+vi.mock('./attestedChecks.js', () => ({
+  attestedChecks: {
+    configFor: async () => m.checkConfig,
+    find: async (_p: string, sha: string) => m.checks[sha] ?? null,
+    failedCount: async () => m.failedChecks,
+    attachToPullRequest: async () => undefined,
+    busy: () => false,
+    recover: async () => undefined,
+    start: async (_project: unknown, input: { sha: string; config: { command: string } }) => {
+      m.started.push({ sha: input.sha, command: input.config.command });
+      return { id: 'c1' };
+    },
+  },
+}));
 vi.mock('../users/service.js', () => ({ userService: { memberRoleFor: async () => m.role } }));
 vi.mock('../worksessions/repository.js', () => ({
   worksessionRepository: { findById: async (id: string) => ({ id, name: 'feature', branch: 'feature', archivedAt: null }), findByBranch: async () => null },
@@ -45,8 +69,8 @@ vi.mock('./repository.js', () => ({
   deliveryRepository: {
     getPolicy: async () => m.policy,
     autoMergeProjects: async () => (m.policy ? [m.policy] : []),
-    setPolicy: async (projectId: string, rules: unknown, userId: string) => {
-      m.saved.push({ rules, userId });
+    setPolicy: async (projectId: string, rules: unknown, userId: string, opts: unknown) => {
+      m.saved.push({ rules, userId, opts });
       return { projectId, rules, mergeUserId: userId, updatedAt: new Date() };
     },
     deletePolicy: async () => void (m.deleted += 1),
@@ -69,7 +93,11 @@ const pr = (over: Record<string, unknown> = {}) => ({ id: 'pr1', projectId: 'p',
 const reviewSession = (review: Record<string, unknown>) => ({ id: 'rs1', status: 'completed', activity: null, archivedAt: null, config: { review: { reportedAt: '2026-11-13T10:00:00Z', headSha: 'abc', verdict: 'approved', auto: true, ...review } } });
 
 beforeEach(() => {
-  m.policy = { projectId: 'p', rules: [{ tag: 'auto', mode: 'auto_merge' }], mergeUserId: 'admin1', updatedAt: new Date() };
+  m.policy = { projectId: 'p', rules: [{ tag: 'auto', mode: 'auto_merge' }], defaultMode: 'manual', reviewAll: false, mergeUserId: 'admin1', updatedAt: new Date() };
+  m.checkConfig = null;
+  m.checks = {};
+  m.failedChecks = 0;
+  m.devSession = { id: 'dev1' };
   m.prs = [pr()];
   m.tasks = { t1: { id: 't1', tags: ['auto', 'backend'] } };
   m.sessions = [];
@@ -84,12 +112,15 @@ afterEach(() => {
   m.delivered = [];
   m.deliverError = null;
   m.notified = [];
+  m.started = [];
+  m.sent = [];
+  m.taskUpdates = [];
 });
 
 describe('deliveryPolicyService.set', () => {
   it("enregistre la politique avec la personne qui l'active comme compte de fusion ; liste vide : retirée", async () => {
     await deliveryPolicyService.set('p', [{ tag: ' auto ', mode: 'AUTO_MERGE' }], 'admin2');
-    expect(m.saved).toEqual([{ rules: [{ tag: 'auto', mode: 'auto_merge' }], userId: 'admin2' }]);
+    expect(m.saved).toEqual([{ rules: [{ tag: 'auto', mode: 'auto_merge' }], userId: 'admin2', opts: { defaultMode: 'manual', reviewAll: false } }]);
     expect(await deliveryPolicyService.set('p', [], 'admin2')).toBeNull();
     expect(m.deleted).toBe(1);
     await expect(deliveryPolicyService.set('p', [{ tag: 'x', mode: 'yolo' }], 'admin2')).rejects.toThrow(/inconnue/);
@@ -141,8 +172,88 @@ describe('fusion automatique', () => {
   });
 
   it("n'agit pas sans règle de fusion automatique", async () => {
-    m.policy = { projectId: 'p', rules: [{ tag: 'auto', mode: 'manual' }], mergeUserId: 'admin1', updatedAt: new Date() };
+    m.policy = { projectId: 'p', rules: [{ tag: 'auto', mode: 'manual' }], defaultMode: 'manual', reviewAll: false, mergeUserId: 'admin1', updatedAt: new Date() };
     await deliveryPolicyService.evaluateProject('p');
     expect(m.reviewsRequested).toEqual([]);
+  });
+});
+
+describe('livraison autonome : contrôle attesté, mode par défaut, relecture de toutes les PR', () => {
+  it('sans aucune règle mais avec la relecture de toutes les PR : la politique est gardée', async () => {
+    await deliveryPolicyService.set('p', [], 'admin2', { reviewAll: true });
+    expect(m.deleted).toBe(0);
+    expect(m.saved.at(-1)).toMatchObject({ opts: { defaultMode: 'manual', reviewAll: true } });
+    await deliveryPolicyService.set('p', [], 'admin2', { defaultMode: 'AUTO_MERGE' });
+    expect(m.saved.at(-1)).toMatchObject({ opts: { defaultMode: 'auto_merge', reviewAll: false } });
+  });
+
+  it('lance le contrôle attesté avant toute relecture, avec la commande de la branche de base', async () => {
+    m.checkConfig = { command: './test.sh ci', timeoutSeconds: 600 };
+    await deliveryPolicyService.tick();
+    expect(m.started).toEqual([{ sha: 'abc', command: './test.sh ci' }]);
+    expect(m.reviewsRequested).toEqual([]);
+  });
+
+  it('contrôle vert sans check sur la forge : relecture, puis fusion', async () => {
+    m.checkConfig = { command: './test.sh ci', timeoutSeconds: 600 };
+    m.checks = { abc: { status: 'passed', attempts: 1, pullRequestId: 'pr1' } };
+    m.prs = [pr({ checksState: null })];
+    await deliveryPolicyService.tick();
+    expect(m.reviewsRequested).toHaveLength(1);
+    m.reviewsRequested = [];
+    m.sessions = [reviewSession({})];
+    await deliveryPolicyService.tick();
+    expect(m.delivered).toHaveLength(1);
+  });
+
+  it('mode par défaut en fusion automatique : une tâche sans étiquette est livrée, une étiquette manuelle l’emporte', async () => {
+    m.policy = { projectId: 'p', rules: [{ tag: 'decision', mode: 'manual' }], defaultMode: 'auto_merge', reviewAll: false, mergeUserId: 'admin1', updatedAt: new Date() };
+    m.tasks.t1.tags = ['backend'];
+    m.sessions = [reviewSession({})];
+    await deliveryPolicyService.tick();
+    expect(m.delivered).toHaveLength(1);
+    m.delivered = [];
+    m.tasks.t1.tags = ['decision'];
+    await deliveryPolicyService.tick();
+    expect(m.delivered).toEqual([]);
+  });
+
+  it('relecture de toutes les PR : une tâche manuelle est relue mais jamais fusionnée', async () => {
+    m.policy = { projectId: 'p', rules: [], defaultMode: 'manual', reviewAll: true, mergeUserId: 'admin1', updatedAt: new Date() };
+    m.tasks.t1.tags = ['backend'];
+    await deliveryPolicyService.tick();
+    expect(m.reviewsRequested).toHaveLength(1);
+    m.sessions = [reviewSession({})];
+    await deliveryPolicyService.tick();
+    expect(m.delivered).toEqual([]);
+  });
+
+  it('une relecture défavorable lancée par la politique revient comme instruction au développeur', async () => {
+    const session = { id: 'rs1', projectId: 'p' } as never;
+    await deliveryPolicyService.afterReview(session, { auto: true, pullRequestId: 'pr1', verdict: 'changes', report: '⚠️ À corriger avant fusion\n\n- src/a.ts:3 cas vide', headSha: 'abc' } as never);
+    expect(m.sent).toHaveLength(1);
+    expect(m.sent[0].id).toBe('dev1');
+    expect(m.sent[0].text).toContain('[Relecture]');
+    expect(m.sent[0].text).toContain('src/a.ts:3 cas vide');
+    // Favorable, ou demandée par une personne : rien n'est envoyé.
+    await deliveryPolicyService.afterReview(session, { auto: true, pullRequestId: 'pr1', verdict: 'approved', report: '✅ Rien de bloquant' } as never);
+    await deliveryPolicyService.afterReview(session, { auto: false, pullRequestId: 'pr1', verdict: 'blocking', report: '❌ x' } as never);
+    expect(m.sent).toHaveLength(1);
+  });
+
+  it('un contrôle attesté rouge revient au développeur avec la fin de la sortie', async () => {
+    await deliveryPolicyService.afterCheck('p', 'pr1', { status: 'failed', sha: 'abc1234567', command: './test.sh ci', seconds: 180, log: 'FAIL back/plan.test.ts' } as never);
+    expect(m.sent).toHaveLength(1);
+    expect(m.sent[0].text).toContain('[Contrôle attesté]');
+    expect(m.sent[0].text).toContain('FAIL back/plan.test.ts');
+  });
+
+  it('trois relectures automatiques défavorables : tâche « bloquée » et administrateur prévenu, une seule fois', async () => {
+    m.sessions = [1, 2, 3].map((n) => ({ ...reviewSession({ verdict: 'changes', headSha: `old${n}` }), id: `rs${n}` }));
+    await deliveryPolicyService.tick();
+    expect(m.taskUpdates).toEqual([{ id: 't1', input: { statusTag: 'bloquée' } }]);
+    expect(m.notified).toHaveLength(1);
+    await deliveryPolicyService.tick();
+    expect(m.notified).toHaveLength(1);
   });
 });

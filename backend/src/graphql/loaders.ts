@@ -1,4 +1,5 @@
 import type { Project } from '../projects/types.js';
+import { attestedCheckRepository, type AttestedCheck } from '../deliveries/attestedCheckRepository.js';
 import { pullRequestRepository } from '../pullRequests/repository.js';
 import type { TrackedPullRequest } from '../pullRequests/types.js';
 import { projectRepository } from '../projects/repository.js';
@@ -125,6 +126,8 @@ export function createLoaders() {
     /** Tâches qualité rattachées à une livraison (onglet Livraisons : une centaine de livraisons par relevé). */
     deliveryQualityTasks: createBatcher<string, DeliveryTaskLink[]>((ids) => deliveryQualityRepository.linksOfDeliveries(ids)),
     taskDeliveryLink: createBatcher<string, DeliveryTaskLink>((ids) => deliveryQualityRepository.linksOfTasks(ids)),
+    /** Dernier contrôle attesté d'une PR suivie (page des PR : une centaine par relevé). */
+    attestedCheck: createBatcher<string, AttestedCheck>((ids) => attestedCheckRepository.latestForPullRequests(ids)),
   };
 }
 

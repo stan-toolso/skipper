@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import { contextService } from '../context/service.js';
 import { AppError, NotFoundError } from '../errors.js';
 import { pullRequestService } from '../git/pullRequests.js';
 import { gitService, headCommitOf } from '../git/service.js';
@@ -29,6 +30,13 @@ import { reviewOf, reviewVerdict, type SessionReview } from './types.js';
 export const INLINE_DIFF_CHARS = 60_000;
 /** Taille maximale du diff joint (sous la limite des fichiers joints). */
 const MAX_DIFF_BYTES = 9 * 1024 * 1024;
+/**
+ * Grille de relecture propre au projet : instruction de la bibliothèque de contexte du projet, ajoutée à la consigne du
+ * relecteur quand elle existe (zones sensibles, conventions de tests, ce qui doit faire refuser une PR).
+ */
+export const REVIEW_GUIDE_PATH = 'conventions/relecture';
+const MAX_GUIDE_CHARS = 12_000;
+
 /** Commentaires de tâche et de PR : sous les limites de Skipper (20 000) et de GitHub (65 536). */
 const MAX_REPORT_CHARS = 18_000;
 
@@ -41,7 +49,7 @@ export interface ReviewTarget {
 }
 
 /** La consigne de l'agent relecteur : contexte, grille de relecture, format du rapport, puis le diff (ou son fichier). */
-export function reviewPrompt(input: { review: SessionReview; task: Pick<Task, 'title' | 'description'> | null; pr: Pick<TrackedPullRequest, 'title' | 'url' | 'number'> | null; stat: string; patch: string | null }): string {
+export function reviewPrompt(input: { review: SessionReview; task: Pick<Task, 'title' | 'description'> | null; pr: Pick<TrackedPullRequest, 'title' | 'url' | 'number'> | null; stat: string; patch: string | null; guide?: string | null }): string {
   const { review, task, pr } = input;
   const branch = review.branch ? `\`${review.branch}\`` : 'courante';
   const lines = [
@@ -55,6 +63,12 @@ export function reviewPrompt(input: { review: SessionReview; task: Pick<Task, 't
       '3. **Simplifications** : code mort ou dupliqué, abstraction inutile, ce qui existe déjà ailleurs dans le projet, écarts aux conventions (bibliothèque de contexte, README).',
       '4. **Tests** manquants pour ce qui est risqué.',
     ].join('\n'),
+    input.guide?.trim()
+      ? `Grille propre au projet (bibliothèque de contexte, \`${REVIEW_GUIDE_PATH}\`), à appliquer en plus de la précédente :\n\n${input.guide.trim().slice(0, MAX_GUIDE_CHARS)}`
+      : '',
+    review.auto
+      ? "Cette relecture est faite pour la politique de livraison du projet : un verdict « ✅ » laisse Skipper fusionner la PR sans autre regard humain, « ⚠️ » ou « ❌ » renvoie ton rapport au développeur, qui corrige. Sois exigeant sur ce qui casserait la production ou les données, pas sur le style."
+      : '',
     [
       'Format du rapport (ta réponse finale, publiée telle quelle en Markdown) :',
       '- première ligne : le verdict, « ✅ Rien de bloquant », « ⚠️ À corriger avant fusion » ou « ❌ Problèmes bloquants », suivi d\'une phrase de synthèse ;',
@@ -149,7 +163,7 @@ export const reviewService = {
         ownerId: userId,
         name: pr?.number ? `Relecture PR #${pr.number}` : `Relecture ${ws.branch}`,
         provider: 'claude',
-        prompt: reviewPrompt({ review, task, pr, stat: diff.stat, patch: inline ? diff.patch : null }),
+        prompt: reviewPrompt({ review, task, pr, stat: diff.stat, patch: inline ? diff.patch : null, guide: await projectReviewGuide(project.id) }),
         attachments,
         config: { permissionMode: 'dontAsk', review },
         // Relecture d'un seul tour : la limite de contexte du projet ne la concerne pas.
@@ -234,6 +248,16 @@ export const reviewService = {
     return () => void updates.return?.();
   },
 };
+
+/** Contenu de la grille de relecture du projet, null s'il n'en a pas (ou si la bibliothèque est illisible). */
+async function projectReviewGuide(projectId: string): Promise<string | null> {
+  try {
+    const found = await contextService.resolve(projectId, REVIEW_GUIDE_PATH);
+    return found?.kind === 'instruction' ? found.instruction.content : null;
+  } catch {
+    return null;
+  }
+}
 
 function truncate(text: string): string {
   return text.length > MAX_REPORT_CHARS ? `${text.slice(0, MAX_REPORT_CHARS)}\n\n… (rapport tronqué : la suite est dans la session)` : text;

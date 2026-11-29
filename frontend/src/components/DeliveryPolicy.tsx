@@ -10,13 +10,18 @@ const MODE_LABELS: Record<DeliveryPolicyMode, string> = {
 
 /**
  * Politique de livraison par étiquette de tâche (onglet Livraisons) : quelles tâches Skipper fusionne lui-même, après
- * une relecture favorable par un agent et une CI verte. Le déploiement reste toujours soumis à une personne.
+ * le contrôle attesté du commit (si le dépôt en déclare un), une relecture favorable par un agent et une CI verte ;
+ * mode des tâches sans règle, et relecture de toutes les PR (corrections renvoyées au développeur). Le déploiement reste
+ * toujours soumis à une personne.
  */
 export function DeliveryPolicyCard({ projectId, admin, myName }: { projectId: string; admin: boolean; myName?: string | null }) {
   const q = useQuery<{ deliveryPolicy: DeliveryPolicy | null }>(DELIVERY_POLICY, { variables: { projectId } });
   const [editing, setEditing] = useState(false);
   const policy = q.data?.deliveryPolicy ?? null;
   const rules = policy?.rules ?? [];
+  const defaultAuto = policy?.defaultMode === 'AUTO_MERGE';
+  const reviewAll = Boolean(policy?.reviewAll);
+  const configured = Boolean(rules.length || defaultAuto || reviewAll);
   return (
     <Card className="mb-3 deploy-card">
       <Card.Body className="d-flex flex-wrap gap-3 align-items-center">
@@ -25,7 +30,7 @@ export function DeliveryPolicyCard({ projectId, admin, myName }: { projectId: st
             <i className="bi bi-signpost-split me-1" />
             Politique de livraison
           </div>
-          {rules.length ? (
+          {configured ? (
             <>
               <div className="d-flex flex-wrap gap-1 mt-1">
                 {rules.map((r) => (
@@ -34,10 +39,20 @@ export function DeliveryPolicyCard({ projectId, admin, myName }: { projectId: st
                     {r.tag} · {MODE_LABELS[r.mode].toLowerCase()}
                   </Badge>
                 ))}
+                <Badge bg={defaultAuto ? 'success' : 'secondary'} className="fw-normal" title="Tâches qu'aucune règle ne désigne">
+                  <i className={`bi ${defaultAuto ? 'bi-lightning-charge' : 'bi-person'} me-1`} />
+                  autres tâches · {MODE_LABELS[policy?.defaultMode ?? 'MANUAL'].toLowerCase()}
+                </Badge>
+                {reviewAll && (
+                  <Badge bg="info" className="fw-normal" title="Les PR des tâches manuelles sont aussi contrôlées et relues">
+                    <i className="bi bi-eyeglasses me-1" />
+                    toutes les PR relues
+                  </Badge>
+                )}
               </div>
-              {rules.some((r) => r.mode === 'AUTO_MERGE') && (
+              {(defaultAuto || rules.some((r) => r.mode === 'AUTO_MERGE')) && (
                 <div className="small text-secondary mt-1">
-                  Pull requests fusionnées par Skipper après une relecture favorable par un agent et une CI verte, avec le compte de {policy?.mergeUser?.name ?? 'personne (compte supprimé)'}. Le déploiement reste manuel.
+                  Pull requests fusionnées par Skipper après le contrôle attesté du commit (si le dépôt en déclare un), une relecture favorable par un agent et une CI verte, avec le compte de {policy?.mergeUser?.name ?? 'personne (compte supprimé)'}. Un contrôle rouge ou une relecture défavorable revient au développeur. Le déploiement reste manuel.
                 </div>
               )}
             </>
@@ -49,7 +64,7 @@ export function DeliveryPolicyCard({ projectId, admin, myName }: { projectId: st
         {admin && (
           <Button variant="outline-secondary" onClick={() => setEditing(true)}>
             <i className="bi bi-gear me-1" />
-            {rules.length ? 'Modifier' : 'Configurer'}
+            {configured ? 'Modifier' : 'Configurer'}
           </Button>
         )}
       </Card.Body>
@@ -62,13 +77,16 @@ type Row = { tag: string; mode: DeliveryPolicyMode };
 
 function DeliveryPolicyModal({ projectId, policy, myName, onClose }: { projectId: string; policy: DeliveryPolicy | null; myName?: string | null; onClose: () => void }) {
   const [rows, setRows] = useState<Row[]>(policy?.rules.length ? policy.rules.map((r) => ({ tag: r.tag, mode: r.mode })) : [{ tag: 'auto', mode: 'AUTO_MERGE' }]);
+  const [defaultMode, setDefaultMode] = useState<DeliveryPolicyMode>(policy?.defaultMode ?? 'MANUAL');
+  const [reviewAll, setReviewAll] = useState(Boolean(policy?.reviewAll));
   const [save, { loading, error }] = useMutation(SET_DELIVERY_POLICY, { refetchQueries: ['DeliveryPolicy'] });
   const set = (i: number, patch: Partial<Row>) => setRows((list) => list.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const cleaned = rows.filter((r) => r.tag.trim());
-  const auto = cleaned.some((r) => r.mode === 'AUTO_MERGE');
+  const auto = defaultMode === 'AUTO_MERGE' || cleaned.some((r) => r.mode === 'AUTO_MERGE');
+  const empty = !cleaned.length && defaultMode === 'MANUAL' && !reviewAll;
 
   const submit = async () => {
-    const res = await save({ variables: { projectId, rules: cleaned.map((r) => ({ tag: r.tag.trim(), mode: r.mode })) } }).catch(() => null);
+    const res = await save({ variables: { projectId, rules: cleaned.map((r) => ({ tag: r.tag.trim(), mode: r.mode })), defaultMode, reviewAll } }).catch(() => null);
     if (res?.data) onClose();
   };
 
@@ -79,9 +97,11 @@ function DeliveryPolicyModal({ projectId, policy, myName, onClose }: { projectId
       </Modal.Header>
       <Modal.Body>
         <p className="small text-secondary">
-          Selon les étiquettes de la tâche d’une pull request. <strong>Fusion automatique</strong> : Skipper fait relire le dernier commit de la branche par un agent ; si le rapport commence par
-          « ✅ Rien de bloquant » et que la CI est verte, il lance « Livrer » (fusion seulement). <strong>Manuelle</strong> l’emporte : une tâche qui porte aussi une étiquette manuelle n’est jamais
-          fusionnée d’office. Le déploiement n’est jamais automatique.
+          Selon les étiquettes de la tâche d’une pull request. <strong>Fusion automatique</strong> : Skipper lance lui-même le contrôle du dépôt (<code>.skipper/ci.json</code> de la branche de
+          base) sur le dernier commit, dans un dossier propre, puis le fait relire par un agent ; si le rapport commence par « ✅ Rien de bloquant » et que la CI est verte (ou absente, le contrôle
+          en tenant lieu), il lance « Livrer » (fusion seulement). Un contrôle rouge ou une relecture défavorable est renvoyé comme instruction à la session du développeur, qui corrige ; après
+          trois relectures, une personne prend la main. <strong>Manuelle</strong> l’emporte : une tâche qui porte aussi une étiquette manuelle n’est jamais fusionnée d’office. Le déploiement
+          n’est jamais automatique.
         </p>
         {rows.map((r, i) => (
           <div key={i} className="d-flex gap-2 mb-2 align-items-center">
@@ -99,6 +119,20 @@ function DeliveryPolicyModal({ projectId, policy, myName, onClose }: { projectId
           <i className="bi bi-plus-lg me-1" />
           Ajouter une règle
         </Button>
+        <Form.Group className="d-flex gap-2 align-items-center mt-2" controlId="delivery-default-mode">
+          <Form.Label className="small mb-0 text-nowrap">Autres tâches</Form.Label>
+          <Form.Select value={defaultMode} onChange={(e) => setDefaultMode(e.target.value as DeliveryPolicyMode)} size="sm">
+            <option value="MANUAL">{MODE_LABELS.MANUAL}</option>
+            <option value="AUTO_MERGE">{MODE_LABELS.AUTO_MERGE}</option>
+          </Form.Select>
+        </Form.Group>
+        <Form.Check
+          className="small mt-2"
+          id="delivery-review-all"
+          checked={reviewAll}
+          onChange={(e) => setReviewAll(e.target.checked)}
+          label="Contrôler et faire relire aussi les PR des tâches manuelles (sans les fusionner) ; les corrections reviennent au développeur"
+        />
         {auto && (
           <Alert variant="warning" className="small py-2 mt-2 mb-0">
             <i className="bi bi-person-check me-1" />
@@ -112,7 +146,7 @@ function DeliveryPolicyModal({ projectId, policy, myName, onClose }: { projectId
           Annuler
         </Button>
         <Button onClick={() => void submit()} disabled={loading}>
-          {cleaned.length ? 'Enregistrer' : 'Retirer la politique'}
+          {empty ? 'Retirer la politique' : 'Enregistrer'}
         </Button>
       </Modal.Footer>
     </Modal>

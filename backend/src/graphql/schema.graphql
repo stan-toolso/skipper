@@ -1707,6 +1707,10 @@ type DeliveryPolicyRule {
 "Politique de livraison d'un projet par étiquette de tâche. Une tâche qui porte une étiquette MANUAL reste manuelle même si une autre est AUTO_MERGE."
 type DeliveryPolicy {
   rules: [DeliveryPolicyRule!]!
+  "Mode des tâches qu'aucune règle ne désigne (MANUAL par défaut ; une étiquette MANUAL l'emporte toujours)."
+  defaultMode: DeliveryPolicyMode!
+  "Contrôler et relire aussi les PR des tâches en livraison manuelle (sans les fusionner) ; les corrections reviennent d'office au développeur."
+  reviewAll: Boolean!
   "Compte avec lequel Skipper fusionne : l'administrateur qui a enregistré la politique (il doit le rester)."
   mergeUser: User
   updatedAt: DateTime!
@@ -1841,6 +1845,24 @@ enum PullRequestStage {
   CANCELLED
 }
 
+"Contrôle attesté : le contrôle du dépôt (.skipper/ci.json de la branche de base) lancé par Skipper sur le commit exact d'une PR, dans un dossier propre."
+type AttestedCheck {
+  id: ID!
+  sha: String!
+  "RUNNING, PASSED, FAILED ou ERROR (n'a pas pu s'exécuter)."
+  status: String!
+  "SKIPPER (dossier propre) ou PR_OPEN (contrôle de pr_open, dossier sans modification)."
+  source: String!
+  command: String
+  seconds: Int
+  "Fin de la sortie."
+  log: String
+  error: String
+  attempts: Int!
+  createdAt: DateTime!
+  finishedAt: DateTime
+}
+
 """
 Pull request suivie : l'objet qui matérialise une PR dans Skipper, rattaché à un projet et le plus souvent à une tâche.
 Elle existe avant GitHub (« en préparation » : une branche porte des modifications sans PR ouverte) et peut viser un
@@ -1850,6 +1872,8 @@ rafraîchis à la synchronisation.
 """
 type TrackedPullRequest {
   id: ID!
+  "Dernier contrôle attesté de la PR (tous commits confondus) ; null : aucun."
+  attestedCheck: AttestedCheck
   project: Project!
   task: Task
   "Dépôt GitHub « owner/name » de la PR (celui du projet le plus souvent) ; vide sans GitHub."
@@ -3786,8 +3810,8 @@ type Mutation {
   cancelDelivery(id: ID!): Delivery!
   "Configure (ou retire, input null) la commande de déploiement du projet (administrateur)."
   setDeployConfig(projectId: ID!, input: DeployConfigInput): DeployConfig
-  "Enregistre la politique de livraison par étiquette (administrateur ; liste vide : retirée). La personne qui enregistre devient le compte de fusion."
-  setDeliveryPolicy(projectId: ID!, rules: [DeliveryPolicyRuleInput!]!): DeliveryPolicy
+  "Enregistre la politique de livraison par étiquette (administrateur ; aucune règle, mode par défaut manuel et sans relecture de toutes les PR : retirée). La personne qui enregistre devient le compte de fusion."
+  setDeliveryPolicy(projectId: ID!, rules: [DeliveryPolicyRuleInput!]!, defaultMode: DeliveryPolicyMode, reviewAll: Boolean): DeliveryPolicy
   "Règle les étiquettes qualité et la fenêtre du projet (administrateurs ; reset : défaut), puis recalcule les rattachements."
   setDeliveryQualitySettings(projectId: ID!, tags: [String!], windowHours: Int, reset: Boolean): DeliveryQualitySettings!
   "Corrige à la main le rattachement d'une tâche : à une livraison du projet, à aucune (deliveryId null), ou retour au calcul (reset)."
