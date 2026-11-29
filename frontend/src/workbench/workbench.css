@@ -568,8 +568,19 @@
   .wb-topbar { height: 44px; }
   .wb-tab { max-width: 170px; padding-left: 10px; }
   .wb-tab-title { font-size: 13px; }
+  /* L'onglet courant seul, à la place de la bande d'onglets (TabBar.tsx) : icône, titre tronqué, chevron et nombre d'onglets. */
+  .wb-tab-current {
+    display: flex; align-items: center; gap: 7px; flex: 1 1 auto; min-width: 0; padding: 0 8px 0 12px;
+    background: none; border: 0; color: var(--cc-fg); font: inherit; font-size: 14px; font-weight: 500; text-align: left; cursor: pointer;
+  }
+  .wb-tab-current.open { background: var(--cc-bg-hover); }
+  .wb-tab-current .wb-tab-icon { flex: 0 0 auto; color: var(--cc-accent); }
+  .wb-tab-current .wb-tab-title { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
+  .wb-tab-current-more { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; color: var(--cc-dim); font-size: 12px; font-weight: 400; }
   .wb-tabbar-right { padding: 0 4px; }
   .wb-content { padding: 14px 12px; }
+  /* Jamais de défilement horizontal de la page sur téléphone : un élément trop large est un défaut à corriger, pas une raison de décaler toute la page de côté. */
+  .wb-content:not(.flush) { overflow-x: hidden; }
   .wb-content h1.h3 { font-size: 1.35rem; }
   .wb-notif-panel, .wb-tabs-menu { width: min(380px, calc(100vw - 16px)); }
   .wb-ctx-menu { min-width: 180px; }
@@ -1177,19 +1188,67 @@ a.task-mention:hover { background: rgba(var(--cc-accent-rgb), 0.24); color: var(
   .wb-search-btn kbd { display: none; }
 }
 
-/* ---- En-tête des pages d'un projet : barre d'onglets (aperçu, tâches, contexte, coffre…) ------- */
-.project-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-.project-tabs::-webkit-scrollbar { display: none; }
+/* ---- En-tête des pages d'un projet (components/ProjectHeader.tsx) ---------------------------------------------- */
+/* Ordinateur : retour « Projets », nom, description et actions sur une rangée, puis la barre d'onglets des pages. */
+.project-head-row { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.project-head-title { flex: 1 1 320px; min-width: 0; }
+.project-head-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+/* Les onglets passent à la ligne quand la colonne est étroite (panneau de droite ouvert) : jamais coupés sans le dire. */
+.project-tabs { flex-wrap: wrap; row-gap: 0; }
 .project-tabs .nav-link { white-space: nowrap; color: var(--cc-dim); padding: 0.45rem 0.7rem; font-size: 0.9rem; }
 .project-tabs .nav-link:hover { color: var(--cc-fg); }
 .project-tabs .nav-link.active { color: var(--cc-fg); font-weight: 500; }
 @media (max-width: 767.98px) {
-  .project-tabs { margin-left: -12px; margin-right: -12px; padding: 0 12px; }
-  .project-tabs .nav-link { padding: 6px 10px; }
+  /* Mobile : deux lignes. Le nom (tronqué) et « Nouvelle session », puis le sélecteur de page pleine largeur ;
+     les actions propres à la page en dessous, alignées à droite. */
+  .project-head { margin-bottom: 12px; }
+  .project-head-row { flex-wrap: nowrap; align-items: center; margin-bottom: 8px; }
+  .project-head-title { flex: 1 1 auto; }
+  .project-head-name { font-size: 1.2rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .project-head-actions { flex: 0 0 auto; flex-wrap: nowrap; }
+  .project-head-actions .btn { white-space: nowrap; }
+  .project-head-page-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 }
+
+/* ---- Sélecteur de page sur mobile (components/PagePicker.tsx) : bouton pleine largeur + feuille en bas de l'écran --- */
+.pnav-btn {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 7px 12px;
+  background: var(--cc-bg-elevated); border: 1px solid var(--cc-border); border-radius: var(--cc-radius-sm); box-shadow: var(--cc-card-shadow);
+  color: var(--cc-fg); font: inherit; font-size: 14px; font-weight: 500; text-align: left; cursor: pointer;
+}
+.pnav-btn.open, .pnav-btn:active { background: var(--cc-bg-hover); }
+.pnav-btn-icon { color: var(--cc-accent); font-size: 15px; flex: 0 0 auto; }
+.pnav-btn-prefix { flex: 0 0 auto; color: var(--cc-dim); font-weight: 400; }
+.pnav-btn-prefix .bi { font-size: 10px; }
+.pnav-btn-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pnav-btn-chevron { flex: 0 0 auto; color: var(--cc-dim); font-size: 12px; }
+.pnav-btn .project-tab-badge { margin-left: 0 !important; }
+.pnav-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; background: var(--cc-shadow); touch-action: none; }
+.pnav-sheet {
+  width: 100%; max-height: min(85dvh, 85vh); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
+  padding: 6px 8px calc(10px + env(safe-area-inset-bottom)); background: var(--cc-bg-popover); border-radius: 16px 16px 0 0;
+  box-shadow: 0 -12px 40px var(--cc-shadow); font-family: var(--bs-font-sans-serif); font-size: 14.5px; color: var(--cc-fg);
+  animation: pnav-up .18s ease-out;
+}
+@keyframes pnav-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .pnav-sheet { animation: none; } }
+.pnav-handle { width: 36px; height: 4px; margin: 4px auto 10px; border-radius: 2px; background: var(--cc-border); }
+.pnav-title { padding: 0 10px 8px; font-family: var(--cc-font-serif); font-size: 19px; letter-spacing: -0.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pnav-group + .pnav-group { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--cc-border-soft); }
+.pnav-group-label { padding: 6px 10px 2px; font-family: var(--cc-font-mono); font-size: 10.5px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; color: var(--cc-dimmer); }
+.pnav-item { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 8px 10px; border-radius: var(--cc-radius-sm); color: var(--cc-fg); text-decoration: none; }
+.pnav-item:hover, .pnav-item:active { background: var(--cc-bg-hover); color: var(--cc-fg); }
+.pnav-item.active { background: var(--cc-accent-soft); color: var(--cc-accent); font-weight: 500; }
+.pnav-item-icon { flex: 0 0 18px; width: 18px; text-align: center; color: var(--cc-dim); font-size: 15px; }
+.pnav-item.active .pnav-item-icon, .pnav-check { color: var(--cc-accent); }
+.pnav-item-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pnav-item-go { color: var(--cc-dimmer); font-size: 11px; }
+.pnav-item .project-tab-badge { margin-left: 0 !important; }
 
 /* ---- Espace Configuration d'un projet (components/ProjectConfigShell.tsx) : menu par groupes à gauche ---------- */
 .project-config-head { margin-bottom: 14px; }
+.project-config-back { display: inline-block; text-decoration: none; }
+.project-config-back:hover { text-decoration: underline; }
 .project-config-body { display: flex; align-items: flex-start; gap: 28px; }
 .project-config-nav { flex: 0 0 210px; position: sticky; top: 0; display: flex; flex-direction: column; gap: 14px; }
 .project-config-group { display: flex; flex-direction: column; gap: 1px; }
@@ -1199,14 +1258,11 @@ a.task-mention:hover { background: rgba(var(--cc-accent-rgb), 0.24); color: var(
 .project-config-link.active { color: var(--cc-fg); font-weight: 500; background: var(--cc-bg-elevated); box-shadow: inset 2px 0 0 var(--cc-accent); }
 .project-config-main { flex: 1 1 auto; min-width: 0; }
 @media (max-width: 767.98px) {
-  /* Sur mobile : une bande d'entrées qui défile horizontalement, sans les titres de groupe. */
-  .project-config-body { flex-direction: column; gap: 12px; }
-  .project-config-nav { position: static; flex: none; width: auto; flex-direction: row; gap: 0; overflow-x: auto; scrollbar-width: none; margin-left: -12px; margin-right: -12px; padding: 0 12px; border-bottom: 1px solid var(--cc-border); }
-  .project-config-nav::-webkit-scrollbar { display: none; }
-  .project-config-group { flex-direction: row; }
-  .project-config-group-label { display: none; }
-  .project-config-link { border-radius: 0; padding: 6px 10px; }
-  .project-config-link.active { box-shadow: inset 0 -2px 0 var(--cc-accent); background: none; }
+  /* Mobile : le retour au projet, puis le sélecteur « Configuration › Section » (feuille par groupes) ; la page en dessous. */
+  .project-config-head { margin-bottom: 12px; }
+  .project-config-back { margin-bottom: 6px; }
+  .project-config-body { flex-direction: column; gap: 0; }
+  .project-config-section .small { font-size: 12.5px; }
 }
 
 /* ---- Vue liste des tâches (components/TaskGrid.tsx) : une tâche par ligne, colonnes réglables ----------------- */

@@ -215,6 +215,7 @@ export default function TabBar({ onToggleSidebar, sidebarOpen = false, sidebarCo
   // Sur mobile la sidebar est un tiroir fermé : le compteur « À traiter » se voit sur le bouton menu.
   const { data: inboxData } = usePollingQuery<{ inboxCounts: { total: number } }>(INBOX_COUNTS, { variables: { projectId: projectWindowId }, pollInterval: 5000, skip: !onToggleSidebar });
   const inboxTotal = inboxData?.inboxCounts.total ?? 0;
+  const current = tabs.find((t) => t.key === activeKey);
 
   return (
     <div className="wb-topbar">
@@ -225,7 +226,27 @@ export default function TabBar({ onToggleSidebar, sidebarOpen = false, sidebarCo
         </button>
       )}
       <HistoryNav />
-      <div className={`wb-tabbar-wrap${overflow.left ? ' can-left' : ''}${overflow.right ? ' can-right' : ''}`}>
+      {/* Mobile : pas de bande d'onglets (coupés, illisibles) mais l'onglet courant seul, qui ouvre la liste de tous les onglets. */}
+      <button
+        type="button"
+        className={`wb-tab-current d-md-none${menuOpen ? ' open' : ''}`}
+        title="Onglet courant : toucher pour voir tous les onglets ouverts"
+        aria-label="Tous les onglets ouverts"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onClick={(e) => {
+          e.stopPropagation();
+          setMenuOpen((v) => !v);
+        }}
+      >
+        {current && <i className={`bi ${icons[current.kind]} wb-tab-icon kind-${current.kind}`} />}
+        <span className="wb-tab-title">{current?.title ?? 'Skipper'}</span>
+        <span className="wb-tab-current-more">
+          <i className="bi bi-chevron-down" />
+          {tabs.length > 1 && <span className="wb-tabs-count">{tabs.length}</span>}
+        </span>
+      </button>
+      <div className={`wb-tabbar-wrap d-none d-md-flex${overflow.left ? ' can-left' : ''}${overflow.right ? ' can-right' : ''}`}>
         <div
           className="wb-tabbar"
           role="tablist"
@@ -287,7 +308,7 @@ export default function TabBar({ onToggleSidebar, sidebarOpen = false, sidebarCo
           <div className="wb-tabs-menu-anchor">
             <button
               type="button"
-              className={`wb-bell-btn${menuOpen ? ' open' : ''}`}
+              className={`wb-bell-btn d-none d-md-inline-block${menuOpen ? ' open' : ''}`}
               title="Tous les onglets ouverts"
               aria-label="Tous les onglets ouverts"
               onClick={(e) => {

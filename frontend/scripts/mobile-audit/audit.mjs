@@ -28,7 +28,11 @@ const ROUTES = [
 const SCENARIOS = [
   ['sidebar', '/', async (p) => p.click('.wb-burger')],
   ['notifications', '/', async (p) => p.click('button[title="Notifications"]')],
-  ['tabs-menu', '/projects/p1', async (p) => p.click('.wb-tabs-menu-anchor button')],
+  // Sur mobile, la barre du haut ne montre que l'onglet courant : c'est lui qui ouvre la liste des onglets.
+  ['tabs-menu', '/projects/p1', async (p) => p.click('.wb-tab-current')],
+  // Pages d'un projet et sections de sa configuration : un sélecteur qui ouvre une feuille en bas de l'écran (PagePicker).
+  ['project-pages', '/projects/p1/tasks', async (p) => p.click('.project-head-picker')],
+  ['config-pages', '/projects/p1/vault', async (p) => p.click('.project-config-picker')],
   ['git-panel', '/projects/p1', async (p) => p.click('.wb-git-btn')],
   ['git-panel-task', '/sessions/s1', async (p) => p.click('.wb-git-btn')],
   // Onglets du panneau de droite d'une session : « Session » (détail et actions), « Modifs » (fichiers modifiés), « Git ».
@@ -65,7 +69,7 @@ const OVERFLOW_JS = () => {
   const vw = document.documentElement.clientWidth;
   const out = [];
   const seen = new Set();
-  const legit = /wb-tabbar|wb-ws-strip|fx-tabs|sp-filters|table-responsive|cm-scroller|xterm|overflow-auto|wb-notif|dash-project-table/;
+  const legit = /wb-tabbar|wb-ws-strip|fx-tabs|sp-filters|table-responsive|cm-scroller|xterm|overflow-auto|wb-notif|dash-project-table|pnav-sheet/;
   for (const el of document.querySelectorAll('body *')) {
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0 || r.right <= vw + 1) continue;

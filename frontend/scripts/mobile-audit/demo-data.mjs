@@ -690,7 +690,7 @@ const requests = [
 
 let prSeq = 0;
 const pr = (p, t, number, title, headBranch, stage, opts = {}) => ({
-  __typename: 'TrackedPullRequest', id: `pr-${++prSeq}`, project: p, task: t, repo: p.gitUrl.replace('https://github.com/', ''), foreignRepo: false,
+  __typename: 'TrackedPullRequest', id: `pr-${++prSeq}`, project: p, task: t, repo: p.gitUrl.replace('https://github.com/', ''), foreignRepo: false, risk: null, attestedCheck: null,
   number, url: number ? `${p.gitUrl}/pull/${number}` : '', worksession: () => sessions.find((s) => s.worksession?.branch === headBranch)?.worksession ?? null,
   localCommits: stage === 'PENDING' ? 3 : 0, localChanges: stage === 'PENDING' ? 2 : 0, title, headBranch, baseBranch: 'main',
   status: { PENDING: 'PENDING', DRAFT: 'OPEN', TO_MERGE: 'OPEN', MERGED: 'MERGED', CANCELLED: 'CLOSED' }[stage], isDraft: stage === 'DRAFT', stage,
@@ -1361,7 +1361,8 @@ export function demoScalar(type, field, parentType, n) {
       if (f === 'name' || f === 'label' || f === 'title' || f === 'subject') return `${WORDS[n % WORDS.length]} ${(n % 9) + 1}`;
       if (/content|text|body|description|message|summary|markdown|notes/.test(f)) return 'Mise à jour des composants et des tests.';
       if (/prompt|instruction/.test(f)) return 'Prépare la synthèse de la semaine.';
-      if (/error|reason|stderr/.test(f)) return null;
+      // Pas `reasons` (liste non nulle de PullRequestRisk) : un null y ferait échouer toute la requête.
+      if (/error|reason$|stderr/.test(f)) return null;
       if (/output|stdout|answer|question|command/.test(f)) return 'ok';
       if (f.includes('kind') || f.includes('type') || f.includes('state') || f.includes('status') || f.includes('role')) return 'ok';
       return undefined;
