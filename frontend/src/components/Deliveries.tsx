@@ -280,6 +280,9 @@ export function DeployConfigModal({ projectId, config, onClose }: { projectId: s
   const [command, setCommand] = useState(config?.command ?? '');
   const [branch, setBranch] = useState(config?.branch ?? '');
   const [timeout, setTimeoutMinutes] = useState(String(config?.timeoutMinutes ?? 30));
+  const [verifyCommand, setVerifyCommand] = useState(config?.verifyCommand ?? '');
+  const [verifyMinutes, setVerifyMinutes] = useState(String(config?.verifyMinutes ?? 10));
+  const [rollbackCommand, setRollbackCommand] = useState(config?.rollbackCommand ?? '');
   const [save, { loading }] = useMutation(SET_DEPLOY_CONFIG, { refetchQueries: ['DeployConfig'] });
   const submit = async (input: Record<string, unknown> | null) => {
     try {
@@ -297,7 +300,7 @@ export function DeployConfigModal({ projectId, config, onClose }: { projectId: s
       <Form
         onSubmit={(e) => {
           e.preventDefault();
-          void submit({ vaultItem, command, branch: branch.trim() || null, timeoutMinutes: Number(timeout) || 30 });
+          void submit({ vaultItem, command, branch: branch.trim() || null, timeoutMinutes: Number(timeout) || 30, verifyCommand: verifyCommand.trim() || null, verifyMinutes: Number(verifyMinutes) || 10, rollbackCommand: rollbackCommand.trim() || null });
         }}
       >
         <Modal.Header closeButton>
@@ -328,6 +331,24 @@ export function DeployConfigModal({ projectId, config, onClose }: { projectId: s
               <Form.Control type="number" min={1} max={120} value={timeout} onChange={(e) => setTimeoutMinutes(e.target.value)} />
             </Form.Group>
           </div>
+          <div className="d-flex gap-3 flex-wrap">
+            <Form.Group className="mb-3" style={{ flex: '1 1 300px' }}>
+              <Form.Label>Vérification après déploiement (facultatif)</Form.Label>
+              <Form.Control className="font-monospace" value={verifyCommand} onChange={(e) => setVerifyCommand(e.target.value)} placeholder="~/app/scripts/check-prod.sh" />
+              <Form.Text>Relancée toutes les minutes sur le même serveur ; elle doit sortir en 0 (un seul échec suffit à conclure).</Form.Text>
+            </Form.Group>
+            <Form.Group className="mb-3" style={{ flex: '0 1 160px' }}>
+              <Form.Label>Pendant (min)</Form.Label>
+              <Form.Control type="number" min={1} max={60} value={verifyMinutes} onChange={(e) => setVerifyMinutes(e.target.value)} />
+            </Form.Group>
+          </div>
+          <Form.Group className="mb-3">
+            <Form.Label>Retour arrière si la vérification échoue (facultatif)</Form.Label>
+            <Form.Control className="font-monospace" value={rollbackCommand} onChange={(e) => setRollbackCommand(e.target.value)} placeholder="~/app/scripts/deploy.sh --ref {previous_sha}" disabled={!verifyCommand.trim()} />
+            <Form.Text>
+              <code>{'{previous_sha}'}</code> : le commit du dernier déploiement réussi. Après une vérification en échec, la mise en production automatique du projet est suspendue et une tâche urgente est créée.
+            </Form.Text>
+          </Form.Group>
         </Modal.Body>
         <Modal.Footer>
           {config && (

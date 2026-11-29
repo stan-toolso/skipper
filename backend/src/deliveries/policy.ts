@@ -29,6 +29,13 @@ export interface DeliveryPolicy {
   defaultMode: DeliveryPolicyMode;
   /** Contrôler et relire aussi les PR des tâches en livraison manuelle (sans les fusionner). */
   reviewAll: boolean;
+  /** Niveau de risque maximal fusionné sans personne (null : pas de borne par niveau). Voir risk.ts. */
+  maxAutoLevel: number | null;
+  /** Mettre en production après une fusion automatique (déploiement configuré du projet, vérification et retour arrière). */
+  autoDeploy: boolean;
+  /** Mise en production automatique suspendue (retour arrière, vérification en échec) : une personne la réarme en réenregistrant la politique. */
+  autoDeploySuspendedAt: Date | null;
+  autoDeploySuspendedReason: string | null;
   /** Compte avec lequel Skipper fusionne : l'administrateur du projet qui a enregistré la politique. */
   mergeUserId: string | null;
   updatedAt: Date;
@@ -94,6 +101,8 @@ export interface ReviewState {
   verdict: ReviewVerdict | null;
   error: string | null;
   auto: boolean;
+  /** Rapport (niveau de risque rendu par le relecteur). */
+  report?: string | null;
 }
 
 export interface AutoMergeInput {
@@ -109,6 +118,10 @@ export interface AutoMergeInput {
   merge?: boolean;
   /** Contrôle attesté du commit courant ; null ou absent : le dépôt n'en déclare pas. */
   check?: CheckState | null;
+  /** Plafond de niveau de risque fusionné sans personne (null ou absent : pas de borne). */
+  maxAutoLevel?: number | null;
+  /** Niveau de risque du commit courant (règles du dépôt et relecteur, le plus haut ; null : inconnu). */
+  riskLevel?: number | null;
 }
 
 export type AutoMergeDecision =
@@ -116,6 +129,7 @@ export type AutoMergeDecision =
   | { action: 'wait'; reason: string }
   | { action: 'check' }
   | { action: 'review' }
+  | { action: 'approval'; level: number | null; reviewSessionId: string }
   | { action: 'merge'; reviewSessionId: string };
 
 /** Que faire maintenant d'une PR suivie par la politique (fusion automatique, ou relecture seule) ? */
@@ -147,6 +161,8 @@ export function autoMergeDecision(input: AutoMergeInput): AutoMergeDecision {
   if (approved) {
     if (!merge) return { action: 'skip', reason: 'relue favorablement ; livraison manuelle' };
     if (ci !== 'success') return { action: 'wait', reason: ci === 'pending' ? 'CI en cours' : 'aucun check de CI sur la pull request' };
+    // Au-dessus du plafond (ou niveau inconnu alors qu'il y a un plafond) : une personne décide (bouton « Livrer »).
+    if (input.maxAutoLevel != null && (input.riskLevel == null || input.riskLevel > input.maxAutoLevel)) return { action: 'approval', level: input.riskLevel ?? null, reviewSessionId: approved.sessionId };
     return { action: 'merge', reviewSessionId: approved.sessionId };
   }
   // Une relecture de ce commit a déjà conclu sans accord : on attend un nouveau commit (corrections), pas une autre relecture.

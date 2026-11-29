@@ -671,6 +671,7 @@ export const resolvers = {
   },
   TrackedPullRequest: {
     attestedCheck: async (pr: TrackedPullRequest, _: unknown, ctx: Ctx) => (await loadersOf(ctx).attestedCheck(pr.id)) ?? null,
+    risk: async (pr: TrackedPullRequest, _: unknown, ctx: Ctx) => (await loadersOf(ctx).pullRequestRisk(pr.id)) ?? null,
     project: (pr: TrackedPullRequest, _: unknown, ctx: Ctx) => loadersOf(ctx).project(pr.projectId),
     task: (pr: TrackedPullRequest) => (pr.taskId ? taskService.get(pr.taskId).catch(() => null) : null),
     status: (pr: TrackedPullRequest) => pr.status.toUpperCase(),
@@ -1837,9 +1838,9 @@ export const resolvers = {
       await requireProject(ctx, args.projectId, 'admin');
       return deliveryService.setConfig(args.projectId, args.input ?? null, requireUser(ctx).id);
     },
-    setDeliveryPolicy: async (_: unknown, args: { projectId: string; rules: { tag: string; mode: string }[]; defaultMode?: string | null; reviewAll?: boolean | null }, ctx: Ctx) => {
+    setDeliveryPolicy: async (_: unknown, args: { projectId: string; rules: { tag: string; mode: string }[]; defaultMode?: string | null; reviewAll?: boolean | null; maxAutoLevel?: number | null; autoDeploy?: boolean | null }, ctx: Ctx) => {
       await requireProject(ctx, args.projectId, 'admin');
-      return deliveryPolicyService.set(args.projectId, args.rules, requireUser(ctx).id, { defaultMode: args.defaultMode, reviewAll: args.reviewAll });
+      return deliveryPolicyService.set(args.projectId, args.rules, requireUser(ctx).id, { defaultMode: args.defaultMode, reviewAll: args.reviewAll, maxAutoLevel: args.maxAutoLevel, autoDeploy: args.autoDeploy });
     },
     setDeliveryQualitySettings: async (_: unknown, args: { projectId: string; tags?: string[] | null; windowHours?: number | null; reset?: boolean | null }, ctx: Ctx) => {
       await requireProject(ctx, args.projectId, 'admin');

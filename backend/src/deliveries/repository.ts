@@ -8,6 +8,10 @@ interface PolicyRow {
   rules: DeliveryPolicyRule[] | null;
   default_mode: string | null;
   review_all: boolean | null;
+  max_auto_level: number | null;
+  auto_deploy: boolean | null;
+  auto_deploy_suspended_at: Date | null;
+  auto_deploy_suspended_reason: string | null;
   merge_user_id: string | null;
   updated_at: Date;
 }
@@ -17,6 +21,10 @@ const toPolicy = (r: PolicyRow): DeliveryPolicy => ({
   rules: Array.isArray(r.rules) ? r.rules : [],
   defaultMode: r.default_mode === 'auto_merge' ? 'auto_merge' : 'manual',
   reviewAll: Boolean(r.review_all),
+  maxAutoLevel: r.max_auto_level ?? null,
+  autoDeploy: Boolean(r.auto_deploy),
+  autoDeploySuspendedAt: r.auto_deploy_suspended_at ?? null,
+  autoDeploySuspendedReason: r.auto_deploy_suspended_reason ?? null,
   mergeUserId: r.merge_user_id,
   updatedAt: r.updated_at,
 });
@@ -73,10 +81,24 @@ interface ConfigRow {
   command: string;
   branch: string | null;
   timeout_minutes: number;
+  verify_command: string | null;
+  verify_minutes: number | null;
+  rollback_command: string | null;
   updated_by_id: string | null;
   updated_at: Date;
 }
-const toConfig = (r: ConfigRow): DeployConfig => ({ projectId: r.project_id, vaultItem: r.vault_item, command: r.command, branch: r.branch, timeoutMinutes: r.timeout_minutes, updatedById: r.updated_by_id, updatedAt: r.updated_at });
+const toConfig = (r: ConfigRow): DeployConfig => ({
+  projectId: r.project_id,
+  vaultItem: r.vault_item,
+  command: r.command,
+  branch: r.branch,
+  timeoutMinutes: r.timeout_minutes,
+  verifyCommand: r.verify_command ?? null,
+  verifyMinutes: r.verify_minutes ?? 10,
+  rollbackCommand: r.rollback_command ?? null,
+  updatedById: r.updated_by_id,
+  updatedAt: r.updated_at,
+});
 
 /** Erreur d'unicité PostgreSQL (verrou d'un index partiel). */
 export const isUniqueViolation = (err: unknown) => (err as { code?: string }).code === '23505';
@@ -257,14 +279,36 @@ export const deliveryRepository = {
     return rows.map(toPolicy);
   },
 
-  async setPolicy(projectId: string, rules: DeliveryPolicyRule[], mergeUserId: string, opts: { defaultMode?: DeliveryPolicyMode; reviewAll?: boolean } = {}): Promise<DeliveryPolicy> {
+  /** Enregistre la politique ; réenregistrer réarme la mise en production automatique suspendue. */
+  async setPolicy(projectId: string, rules: DeliveryPolicyRule[], mergeUserId: string, opts: { defaultMode?: DeliveryPolicyMode; reviewAll?: boolean; maxAutoLevel?: number | null; autoDeploy?: boolean } = {}): Promise<DeliveryPolicy> {
     const { rows } = await pool.query<PolicyRow>(
-      `INSERT INTO delivery_policies (project_id, rules, merge_user_id, default_mode, review_all, updated_at) VALUES ($1, $2::jsonb, $3, $4, $5, now())
-       ON CONFLICT (project_id) DO UPDATE SET rules = EXCLUDED.rules, merge_user_id = EXCLUDED.merge_user_id, default_mode = EXCLUDED.default_mode, review_all = EXCLUDED.review_all, updated_at = now()
+      `INSERT INTO delivery_policies (project_id, rules, merge_user_id, default_mode, review_all, max_auto_level, auto_deploy, updated_at) VALUES ($1, $2::jsonb, $3, $4, $5, $6, $7, now())
+       ON CONFLICT (project_id) DO UPDATE SET rules = EXCLUDED.rules, merge_user_id = EXCLUDED.merge_user_id, default_mode = EXCLUDED.default_mode, review_all = EXCLUDED.review_all,
+         max_auto_level = EXCLUDED.max_auto_level, auto_deploy = EXCLUDED.auto_deploy, auto_deploy_suspended_at = NULL, auto_deploy_suspended_reason = NULL, updated_at = now()
        RETURNING *`,
-      [projectId, toJson(rules), mergeUserId, opts.defaultMode ?? 'manual', Boolean(opts.reviewAll)],
+      [projectId, toJson(rules), mergeUserId, opts.defaultMode ?? 'manual', Boolean(opts.reviewAll), opts.maxAutoLevel ?? null, Boolean(opts.autoDeploy)],
     );
     return toPolicy(rows[0]);
+  },
+
+  /** Suspend la mise en production automatique du projet (retour arrière) ; false si elle l'était déjà. */
+  async suspendAutoDeploy(projectId: string, reason: string): Promise<boolean> {
+    const { rowCount } = await pool.query(
+      `UPDATE delivery_policies SET auto_deploy_suspended_at = now(), auto_deploy_suspended_reason = $2 WHERE project_id = $1 AND auto_deploy_suspended_at IS NULL`,
+      [projectId, reason],
+    );
+    return (rowCount ?? 0) > 0;
+  },
+
+  /** Commit du dernier déploiement réussi du projet avant `beforeId` (retour arrière). */
+  async previousDeployedSha(projectId: string, beforeId: string): Promise<string | null> {
+    const { rows } = await pool.query<{ sha: string }>(
+      `SELECT sha FROM deliveries WHERE project_id = $1 AND kind = 'deploy' AND status = 'succeeded' AND sha IS NOT NULL AND id <> $2
+         AND coalesce(finished_at, created_at) < (SELECT coalesce(started_at, created_at) FROM deliveries WHERE id = $2)
+       ORDER BY coalesce(finished_at, created_at) DESC LIMIT 1`,
+      [projectId, beforeId],
+    );
+    return rows[0]?.sha ?? null;
   },
 
   async deletePolicy(projectId: string): Promise<void> {
@@ -278,12 +322,13 @@ export const deliveryRepository = {
 
   async setConfig(projectId: string, input: DeployConfigInput, userId: string): Promise<DeployConfig> {
     const { rows } = await pool.query<ConfigRow>(
-      `INSERT INTO deploy_configs (project_id, vault_item, command, branch, timeout_minutes, updated_by_id, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, now())
+      `INSERT INTO deploy_configs (project_id, vault_item, command, branch, timeout_minutes, verify_command, verify_minutes, rollback_command, updated_by_id, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
        ON CONFLICT (project_id) DO UPDATE SET vault_item = EXCLUDED.vault_item, command = EXCLUDED.command, branch = EXCLUDED.branch,
-         timeout_minutes = EXCLUDED.timeout_minutes, updated_by_id = EXCLUDED.updated_by_id, updated_at = now()
+         timeout_minutes = EXCLUDED.timeout_minutes, verify_command = EXCLUDED.verify_command, verify_minutes = EXCLUDED.verify_minutes,
+         rollback_command = EXCLUDED.rollback_command, updated_by_id = EXCLUDED.updated_by_id, updated_at = now()
        RETURNING *`,
-      [projectId, input.vaultItem, input.command, input.branch ?? null, input.timeoutMinutes ?? 30, userId],
+      [projectId, input.vaultItem, input.command, input.branch ?? null, input.timeoutMinutes ?? 30, input.verifyCommand ?? null, input.verifyMinutes ?? 10, input.rollbackCommand ?? null, userId],
     );
     return toConfig(rows[0]);
   },

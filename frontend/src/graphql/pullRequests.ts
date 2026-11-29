@@ -46,6 +46,8 @@ export interface TrackedPullRequest {
   createdBySession: { id: string; name: string } | null;
   /** Dernier contrôle attesté (contrôle du dépôt lancé par Skipper sur un commit de la PR, dans un dossier propre). */
   attestedCheck?: AttestedCheck | null;
+  /** Niveau de risque évalué par la politique de livraison (0 à 3). */
+  risk?: { level: number; reasons: string[]; sha: string } | null;
   /** Session d'agent rattachée (dossier de la branche, sinon session qui a ouvert la PR) : reçoit la demande de résolution des conflits. */
   session: { id: string; name: string; status: string; activity?: string | null } | null;
 }
@@ -67,7 +69,7 @@ export interface AttestedCheck {
   finishedAt: string | null;
 }
 
-export type TrackedPullRequestSummary = Pick<TrackedPullRequest, 'attestedCheck' | 'id' | 'repo' | 'foreignRepo' | 'number' | 'url' | 'title' | 'status' | 'isDraft' | 'stage' | 'checksState' | 'reviewDecision' | 'mergeable' | 'headBranch' | 'baseBranch' | 'note' | 'mergedAt' | 'worksession' | 'localCommits' | 'localChanges'>;
+export type TrackedPullRequestSummary = Pick<TrackedPullRequest, 'attestedCheck' | 'risk' | 'id' | 'repo' | 'foreignRepo' | 'number' | 'url' | 'title' | 'status' | 'isDraft' | 'stage' | 'checksState' | 'reviewDecision' | 'mergeable' | 'headBranch' | 'baseBranch' | 'note' | 'mergedAt' | 'worksession' | 'localCommits' | 'localChanges'>;
 
 /** Référence courte : « #42 », « owner/name#42 » dans un autre dépôt, la branche pour une PR en préparation. */
 export function prRef(pr: Pick<TrackedPullRequest, 'number' | 'repo' | 'foreignRepo' | 'headBranch'>): string {
@@ -112,6 +114,11 @@ export const TRACKED_PULL_REQUEST_FIELDS = gql`
     localCommits
     localChanges
     checksState
+    risk {
+      level
+      reasons
+      sha
+    }
     attestedCheck {
       id
       sha
@@ -178,6 +185,11 @@ export const TASK_PULL_REQUEST_FIELDS = gql`
     localCommits
     localChanges
     checksState
+    risk {
+      level
+      reasons
+      sha
+    }
     attestedCheck {
       id
       sha

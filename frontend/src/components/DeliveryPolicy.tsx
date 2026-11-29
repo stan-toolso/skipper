@@ -3,6 +3,9 @@ import { useState } from 'react';
 import { Alert, Badge, Button, Card, Form, Modal } from 'react-bootstrap';
 import { DELIVERY_POLICY, SET_DELIVERY_POLICY, type DeliveryPolicy, type DeliveryPolicyMode } from '../graphql/deliveries';
 
+/** Niveaux de risque (backend/src/deliveries/risk.ts). */
+export const LEVELS = ['routine', 'visible', 'sensible', 'décision'];
+
 const MODE_LABELS: Record<DeliveryPolicyMode, string> = {
   AUTO_MERGE: 'Fusion automatique',
   MANUAL: 'Manuelle',
@@ -43,6 +46,18 @@ export function DeliveryPolicyCard({ projectId, admin, myName }: { projectId: st
                   <i className={`bi ${defaultAuto ? 'bi-lightning-charge' : 'bi-person'} me-1`} />
                   autres tâches · {MODE_LABELS[policy?.defaultMode ?? 'MANUAL'].toLowerCase()}
                 </Badge>
+                {policy?.maxAutoLevel != null && (
+                  <Badge bg="secondary" className="fw-normal" title="Niveau de risque maximal fusionné sans personne">
+                    <i className="bi bi-speedometer2 me-1" />
+                    risque ≤ {policy.maxAutoLevel} ({LEVELS[policy.maxAutoLevel]})
+                  </Badge>
+                )}
+                {policy?.autoDeploy && (
+                  <Badge bg={policy.autoDeploySuspendedAt ? 'danger' : 'success'} className="fw-normal" title={policy.autoDeploySuspendedReason ?? 'Mise en production après une fusion automatique'}>
+                    <i className="bi bi-rocket-takeoff me-1" />
+                    {policy.autoDeploySuspendedAt ? 'mise en production auto suspendue' : 'mise en production auto'}
+                  </Badge>
+                )}
                 {reviewAll && (
                   <Badge bg="info" className="fw-normal" title="Les PR des tâches manuelles sont aussi contrôlées et relues">
                     <i className="bi bi-eyeglasses me-1" />
@@ -52,12 +67,20 @@ export function DeliveryPolicyCard({ projectId, admin, myName }: { projectId: st
               </div>
               {(defaultAuto || rules.some((r) => r.mode === 'AUTO_MERGE')) && (
                 <div className="small text-secondary mt-1">
-                  Pull requests fusionnées par Skipper après le contrôle attesté du commit (si le dépôt en déclare un), une relecture favorable par un agent et une CI verte, avec le compte de {policy?.mergeUser?.name ?? 'personne (compte supprimé)'}. Un contrôle rouge ou une relecture défavorable revient au développeur. Le déploiement reste manuel.
+                  Pull requests fusionnées par Skipper après le contrôle attesté du commit (si le dépôt en déclare un), une relecture favorable par un agent et une CI verte, avec le compte de {policy?.mergeUser?.name ?? 'personne (compte supprimé)'}. Un contrôle rouge ou une relecture défavorable revient au développeur.{' '}
+                  {policy?.maxAutoLevel != null ? `Au-dessus du niveau ${policy.maxAutoLevel}, une personne donne son accord. ` : ''}
+                  {policy?.autoDeploy ? 'Mise en production enchaînée, vérifiée, avec retour arrière automatique.' : 'Le déploiement reste manuel.'}
                 </div>
               )}
             </>
           ) : (
             <div className="small text-secondary">Aucune règle : toutes les pull requests sont fusionnées par une personne.</div>
+          )}
+          {policy?.autoDeploySuspendedAt && (
+            <div className="small text-danger mt-1">
+              <i className="bi bi-exclamation-triangle me-1" />
+              {policy.autoDeploySuspendedReason ?? 'Mise en production automatique suspendue'} — réenregistrez la politique pour la réarmer.
+            </div>
           )}
           {q.error && <div className="small text-danger">{q.error.message}</div>}
         </div>
@@ -79,6 +102,8 @@ function DeliveryPolicyModal({ projectId, policy, myName, onClose }: { projectId
   const [rows, setRows] = useState<Row[]>(policy?.rules.length ? policy.rules.map((r) => ({ tag: r.tag, mode: r.mode })) : [{ tag: 'auto', mode: 'AUTO_MERGE' }]);
   const [defaultMode, setDefaultMode] = useState<DeliveryPolicyMode>(policy?.defaultMode ?? 'MANUAL');
   const [reviewAll, setReviewAll] = useState(Boolean(policy?.reviewAll));
+  const [maxAutoLevel, setMaxAutoLevel] = useState<string>(policy?.maxAutoLevel == null ? '' : String(policy.maxAutoLevel));
+  const [autoDeploy, setAutoDeploy] = useState(Boolean(policy?.autoDeploy));
   const [save, { loading, error }] = useMutation(SET_DELIVERY_POLICY, { refetchQueries: ['DeliveryPolicy'] });
   const set = (i: number, patch: Partial<Row>) => setRows((list) => list.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const cleaned = rows.filter((r) => r.tag.trim());
@@ -86,7 +111,7 @@ function DeliveryPolicyModal({ projectId, policy, myName, onClose }: { projectId
   const empty = !cleaned.length && defaultMode === 'MANUAL' && !reviewAll;
 
   const submit = async () => {
-    const res = await save({ variables: { projectId, rules: cleaned.map((r) => ({ tag: r.tag.trim(), mode: r.mode })), defaultMode, reviewAll } }).catch(() => null);
+    const res = await save({ variables: { projectId, rules: cleaned.map((r) => ({ tag: r.tag.trim(), mode: r.mode })), defaultMode, reviewAll, maxAutoLevel: maxAutoLevel === '' ? null : Number(maxAutoLevel), autoDeploy: auto && autoDeploy } }).catch(() => null);
     if (res?.data) onClose();
   };
 
@@ -132,6 +157,28 @@ function DeliveryPolicyModal({ projectId, policy, myName, onClose }: { projectId
           checked={reviewAll}
           onChange={(e) => setReviewAll(e.target.checked)}
           label="Contrôler et faire relire aussi les PR des tâches manuelles (sans les fusionner) ; les corrections reviennent au développeur"
+        />
+        <Form.Group className="d-flex gap-2 align-items-center mt-2" controlId="delivery-max-level">
+          <Form.Label className="small mb-0 text-nowrap">Niveau de risque fusionné sans personne</Form.Label>
+          <Form.Select value={maxAutoLevel} onChange={(e) => setMaxAutoLevel(e.target.value)} size="sm">
+            <option value="">sans borne</option>
+            {LEVELS.map((l, i) => (
+              <option key={i} value={i}>
+                jusqu’à {i} · {l}
+              </option>
+            ))}
+          </Form.Select>
+        </Form.Group>
+        <div className="small text-secondary mt-1">
+          Niveau = le plus haut entre les règles du dépôt (<code>.skipper/risk.json</code> de la branche de base) et le jugement du relecteur. Au-dessus : accord demandé dans le fil de la tâche, puis « Livrer ».
+        </div>
+        <Form.Check
+          className="small mt-2"
+          id="delivery-auto-deploy"
+          checked={autoDeploy}
+          disabled={!auto}
+          onChange={(e) => setAutoDeploy(e.target.checked)}
+          label="Mettre en production après une fusion automatique (déploiement configuré, vérification puis retour arrière s’il échoue)"
         />
         {auto && (
           <Alert variant="warning" className="small py-2 mt-2 mb-0">

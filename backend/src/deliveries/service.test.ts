@@ -26,6 +26,13 @@ const m = vi.hoisted(() => ({
   contained: new Set<string>(),
   audits: [] as Array<{ action: string; actor: unknown; details?: Record<string, unknown> }>,
   deployedEvents: [] as Array<{ delivery: Delivery; pullRequests: Array<{ id: string }>; tasks: Array<{ id: string }> }>,
+  // Lot 2 : vérification, retour arrière, contrôle attesté de main.
+  verifyFails: false,
+  suspended: [] as string[],
+  previousSha: null as string | null,
+  createdTasks: [] as Array<{ title: string; priority: string }>,
+  checkConfig: null as { command: string; timeoutSeconds: number } | null,
+  checkStatus: 'passed' as string,
 }));
 
 const unique = () => Object.assign(new Error('duplicate key'), { code: '23505' });
@@ -98,6 +105,8 @@ vi.mock('./repository.js', () => {
     projectsWithQueuedDeploy: async () => [...new Set(m.deliveries.filter((x) => x.kind === 'deploy' && x.status === 'queued').map((x) => x.projectId))],
     firstDeployAt: async (projectId: string) => m.deliveries.filter((x) => x.projectId === projectId && x.kind === 'deploy' && x.status === 'succeeded').map((x) => x.createdAt).sort((a, b) => a.getTime() - b.getTime())[0] ?? null,
     deployedPullRequestIds: async () => new Set(m.links.map(([, prId]) => prId)),
+    suspendAutoDeploy: async (projectId: string) => void m.suspended.push(projectId),
+    previousDeployedSha: async () => m.previousSha,
     linkPullRequests: async (deliveryId: string, ids: string[]) => {
       for (const id of ids) m.links.push([deliveryId, id]);
     },
@@ -133,7 +142,22 @@ vi.mock('../sessions/events.js', () => ({
 }));
 vi.mock('../notifications/service.js', () => ({ notificationService: { notify: async (n: { type: string; title: string; userId: string; link: string }) => void m.notices.push(n) } }));
 vi.mock('../reviews/types.js', () => ({ reviewOf: () => null }));
-vi.mock('../tasks/service.js', () => ({ taskService: { get: async (id: string) => ({ id, projectId: 'p', branch: 'task/x' }), list: async () => [{ id: 't1', branch: 'task/x' }] } }));
+vi.mock('../tasks/service.js', () => ({
+  taskService: {
+    get: async (id: string) => ({ id, projectId: 'p', branch: 'task/x' }),
+    list: async () => [{ id: 't1', branch: 'task/x' }],
+    create: async (_p: string, input: { title: string; priority: string }) => {
+      m.createdTasks.push(input);
+      return { id: 'urgent1' };
+    },
+  },
+}));
+vi.mock('./attestedChecks.js', () => ({
+  attestedChecks: {
+    configFor: async () => m.checkConfig,
+    ensure: async (_p: unknown, input: { sha: string }) => ({ sha: input.sha, status: m.checkStatus, seconds: 5, error: null }),
+  },
+}));
 vi.mock('../git/service.js', () => ({
   gitService: {
     status: async () => ({ branch: 'task/x', operation: m.operation, changes: m.changes.map((p) => ({ path: p })) }),
@@ -199,6 +223,7 @@ vi.mock('../vault/ssh.js', () => ({
   connect: async () => ({ hostKey: 'k', close: () => undefined }),
   exec: async (_s: unknown, command: string) => {
     m.commands.push(command);
+    if (command.startsWith('verify') && m.verifyFails) return { stdout: '', stderr: '3 erreurs 500', exitCode: 2, signal: null, truncated: false, durationMs: 10 };
     return { stdout: 'déployé', stderr: '', exitCode: m.exitCode, signal: null, truncated: false, durationMs: 1000 };
   },
 }));
@@ -214,8 +239,8 @@ const pending = { state: 'PENDING', checks: [{ name: 'Tests', state: 'PENDING', 
 const red = { state: 'FAILURE', checks: [{ name: 'Tests', state: 'FAILURE', url: null }] };
 
 beforeEach(() => {
-  Object.assign(m, { deliveries: [], config: null, seq: 0, operation: null, changes: [], openPrs: [], prStates: [{ checksState: 'SUCCESS' }], ciStates: [ok], merged: [], opened: 0, conflicts: [], commands: [], exitCode: 0, events: [], busy: false, ahead: 1, notices: [], trackedPrs: [], links: [], contained: new Set(), deployedEvents: [] });
-  setDeliveryTimingsForTests({ pollMs: 1, graceMs: 20 });
+  Object.assign(m, { deliveries: [], config: null, seq: 0, operation: null, changes: [], openPrs: [], prStates: [{ checksState: 'SUCCESS' }], ciStates: [ok], merged: [], opened: 0, conflicts: [], commands: [], exitCode: 0, events: [], busy: false, ahead: 1, notices: [], trackedPrs: [], links: [], contained: new Set(), deployedEvents: [], verifyFails: false, suspended: [], previousSha: null, createdTasks: [], checkConfig: null, checkStatus: 'passed' });
+  setDeliveryTimingsForTests({ pollMs: 1, graceMs: 20, verifyPollMs: 1, verifyMinuteMs: 5 });
 });
 
 describe('checksAction', () => {
@@ -248,7 +273,9 @@ describe('commande de déploiement', () => {
     expect(() => renderDeployCommand('x {branch}', { sha: 'abcdef1', branch: 'main; rm' })).toThrow();
   });
   it('valide la configuration', () => {
-    expect(normalizeDeployConfig({ vaultItem: ' Skipper-1 ', command: ' deploy.sh ', branch: '' })).toEqual({ vaultItem: 'skipper-1', command: 'deploy.sh', branch: null, timeoutMinutes: 30 });
+    expect(normalizeDeployConfig({ vaultItem: ' Skipper-1 ', command: ' deploy.sh ', branch: '' })).toEqual({ vaultItem: 'skipper-1', command: 'deploy.sh', branch: null, timeoutMinutes: 30, verifyCommand: null, verifyMinutes: 10, rollbackCommand: null });
+    expect(() => normalizeDeployConfig({ vaultItem: 'a', command: 'x', rollbackCommand: 'rb {previous_sha}' })).toThrow(/vérification/);
+    expect(() => normalizeDeployConfig({ vaultItem: 'a', command: 'x', verifyCommand: 'v', verifyMinutes: 0 })).toThrow();
     expect(() => normalizeDeployConfig({ vaultItem: '', command: 'x' })).toThrow();
     expect(() => normalizeDeployConfig({ vaultItem: 'a', command: ' ' })).toThrow();
     expect(() => normalizeDeployConfig({ vaultItem: 'a', command: 'x', timeoutMinutes: 500 })).toThrow();
@@ -274,7 +301,7 @@ describe('Livrer', () => {
 
   it('fusion automatique (politique de livraison) : depuis le dossier de travail, sans déploiement, inscrite au nom de Skipper', async () => {
     m.audits = [];
-    m.config = { projectId: 'p', vaultItem: 'srv', command: 'deploy', branch: null, timeoutMinutes: 5, updatedById: null, updatedAt: new Date() };
+    m.config = { projectId: 'p', vaultItem: 'srv', command: 'deploy', branch: null, timeoutMinutes: 5, verifyCommand: null, verifyMinutes: 10, rollbackCommand: null, updatedById: null, updatedAt: new Date() };
     m.prStates = [{ checksState: 'SUCCESS' }];
     await deliveryService.deliver({ worksessionId: 'ws1', taskId: 't1', userId: 'admin1', deploy: false, auto: { tag: 'auto', reviewSessionId: 'rs1', prNumber: 42 } });
     await deliveryService.settle();
@@ -350,7 +377,7 @@ describe('Livrer', () => {
   });
 
   it('demande le déploiement une fois fusionnée', async () => {
-    m.config = { projectId: 'p', vaultItem: 'skipper-1', command: 'deploy.sh --ref {sha}', branch: null, timeoutMinutes: 30, updatedById: null, updatedAt: new Date() };
+    m.config = { projectId: 'p', vaultItem: 'skipper-1', command: 'deploy.sh --ref {sha}', branch: null, timeoutMinutes: 30, verifyCommand: null, verifyMinutes: 10, rollbackCommand: null, updatedById: null, updatedAt: new Date() };
     await deliveryService.deliver({ sessionId: 's1', userId: 'u1', deploy: true });
     await deliveryService.settle();
     const deploy = m.deliveries.find((d) => d.kind === 'deploy');
@@ -360,7 +387,49 @@ describe('Livrer', () => {
 });
 
 describe('Déploiement', () => {
-  const config = (): DeployConfig => ({ projectId: 'p', vaultItem: 'skipper-1', command: 'deploy.sh --ref {sha}', branch: null, timeoutMinutes: 30, updatedById: null, updatedAt: new Date() });
+  const config = (over: Partial<DeployConfig> = {}): DeployConfig => ({ projectId: 'p', vaultItem: 'skipper-1', command: 'deploy.sh --ref {sha}', branch: null, timeoutMinutes: 30, verifyCommand: null, verifyMinutes: 10, rollbackCommand: null, updatedById: null, updatedAt: new Date(), ...over });
+
+  it('lot 2 : vérifie la production pendant le délai, puis annonce les PR', async () => {
+    m.config = config({ verifyCommand: 'verify {sha}', verifyMinutes: 2, rollbackCommand: 'deploy.sh --ref {previous_sha}' });
+    await deliveryService.requestDeploy('p', 'u1');
+    await deliveryService.settle();
+    expect(m.commands[0]).toBe('deploy.sh --ref 0123456789abcdef');
+    expect(m.commands.slice(1).every((c) => c === 'verify 0123456789abcdef')).toBe(true);
+    expect(m.commands.length).toBeGreaterThan(1);
+    expect(m.deliveries[0].status).toBe('succeeded');
+    expect(m.deployedEvents).toHaveLength(1);
+    expect(m.suspended).toEqual([]);
+  });
+
+  it('lot 2 : vérification en échec → retour arrière vers le dernier déploiement réussi, suspension, tâche urgente, rien d’annoncé', async () => {
+    m.config = config({ verifyCommand: 'verify', rollbackCommand: 'deploy.sh --ref {previous_sha}' });
+    m.verifyFails = true;
+    m.previousSha = 'aaaaaaa1111111';
+    await deliveryService.requestDeploy('p', 'u1');
+    await deliveryService.settle();
+    expect(m.commands).toEqual(['deploy.sh --ref 0123456789abcdef', 'verify', 'deploy.sh --ref aaaaaaa1111111']);
+    expect(m.deliveries[0].status).toBe('failed');
+    expect(m.deliveries[0].error).toContain('Retour arrière');
+    expect(m.suspended).toEqual(['p']);
+    expect(m.createdTasks).toEqual([expect.objectContaining({ priority: 'urgent' })]);
+    expect(m.deployedEvents).toEqual([]);
+    expect(m.notices.some((n) => n.title.includes('Retour arrière'))).toBe(true);
+  });
+
+  it('lot 2 : sans CI sur la forge, le contrôle attesté du commit décide', async () => {
+    m.config = config();
+    m.ciStates = [{ state: null, checks: [] }];
+    m.checkConfig = { command: './test.sh ci', timeoutSeconds: 600 };
+    m.checkStatus = 'failed';
+    await deliveryService.requestDeploy('p', 'u1');
+    await deliveryService.settle();
+    expect(m.commands).toEqual([]);
+    expect(m.deliveries[0].error).toContain('contrôle attesté');
+    m.checkStatus = 'passed';
+    await deliveryService.requestDeploy('p', 'u1');
+    await deliveryService.settle();
+    expect(m.commands).toEqual(['deploy.sh --ref 0123456789abcdef']);
+  });
 
   it('refuse sans configuration', async () => {
     await expect(deliveryService.requestDeploy('p', 'u1')).rejects.toThrow(/configuré/);
@@ -459,7 +528,7 @@ describe('Pull requests mises en production', () => {
   });
 
   it('un déploiement lancé par Skipper prévient aussi les écouteurs', async () => {
-    m.config = { projectId: 'p', vaultItem: 'skipper-1', command: 'deploy.sh --ref {sha}', branch: null, timeoutMinutes: 30, updatedById: null, updatedAt: new Date() };
+    m.config = { projectId: 'p', vaultItem: 'skipper-1', command: 'deploy.sh --ref {sha}', branch: null, timeoutMinutes: 30, verifyCommand: null, verifyMinutes: 10, rollbackCommand: null, updatedById: null, updatedAt: new Date() };
     m.trackedPrs = [tracked()];
     m.contained = new Set(['aaa111']);
     await deliveryService.requestDeploy('p', 'u1');

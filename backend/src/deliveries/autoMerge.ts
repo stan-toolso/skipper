@@ -21,6 +21,8 @@ import type { AttestedCheck } from './attestedCheckRepository.js';
 import { attestedChecks } from './attestedChecks.js';
 import { autoMergeDecision, MAX_AUTO_REVIEWS, MAX_CHECK_FAILURES, normalizePolicyRules, policyActive, policyFor, type AutoMergeDecision, type CheckState, type DeliveryPolicy, type DeliveryPolicyMode, type ReviewState } from './policy.js';
 import { deliveryRepository } from './repository.js';
+import { combineRisk, RISK_LABELS, reviewRiskLevel, type RiskLevel } from './risk.js';
+import { riskService, type PullRequestRisk } from './riskService.js';
 import { deliveryService } from './service.js';
 
 /**
@@ -59,7 +61,7 @@ async function reviewsOf(projectId: string, worksessionId: string): Promise<{ re
       if (!s.archivedAt && s.status === 'running' && s.activity === 'busy') authorBusy = true;
       continue;
     }
-    reviews.push({ sessionId: s.id, headSha: review.headSha ?? null, done: Boolean(review.reportedAt), verdict: review.verdict ?? null, error: review.error ?? null, auto: Boolean(review.auto) });
+    reviews.push({ sessionId: s.id, headSha: review.headSha ?? null, done: Boolean(review.reportedAt), verdict: review.verdict ?? null, error: review.error ?? null, auto: Boolean(review.auto), report: review.report ?? null });
   }
   return { reviews, authorBusy };
 }
@@ -71,7 +73,7 @@ export const deliveryPolicyService = {
    * Enregistre la politique d'un projet (administrateur du projet, vérifié par l'appelant). La personne qui enregistre
    * devient le compte de fusion : c'est elle qui accepte que Skipper fusionne en son nom. Sans règle : politique retirée.
    */
-  async set(projectId: string, rules: { tag: string; mode: string }[], userId: string, opts: { defaultMode?: string | null; reviewAll?: boolean | null } = {}): Promise<DeliveryPolicy | null> {
+  async set(projectId: string, rules: { tag: string; mode: string }[], userId: string, opts: { defaultMode?: string | null; reviewAll?: boolean | null; maxAutoLevel?: number | null; autoDeploy?: boolean | null } = {}): Promise<DeliveryPolicy | null> {
     let normalized;
     try {
       normalized = normalizePolicyRules(rules);
@@ -85,7 +87,9 @@ export const deliveryPolicyService = {
       await deliveryRepository.deletePolicy(projectId);
       return null;
     }
-    return deliveryRepository.setPolicy(projectId, normalized, userId, { defaultMode: defaultMode as DeliveryPolicyMode, reviewAll });
+    const maxAutoLevel = opts.maxAutoLevel ?? null;
+    if (maxAutoLevel !== null && (!Number.isInteger(maxAutoLevel) || maxAutoLevel < 0 || maxAutoLevel > 3)) throw new AppError('Le niveau de risque maximal va de 0 à 3');
+    return deliveryRepository.setPolicy(projectId, normalized, userId, { defaultMode: defaultMode as DeliveryPolicyMode, reviewAll, maxAutoLevel, autoDeploy: Boolean(opts.autoDeploy) });
   },
 
   /** Examine les PR ouvertes d'un projet dont la tâche relève de la fusion automatique. */
@@ -136,7 +140,10 @@ export const deliveryPolicyService = {
       if (found && !found.pullRequestId) await attestedChecks.attachToPullRequest(project.id, headSha, pr.id).catch(() => undefined);
       check = { status: found ? found.status : 'missing', attempts: found?.attempts ?? 0, failures: await attestedChecks.failedCount(pr.id) };
     }
-    const decision = autoMergeDecision({ pr, headSha, reviews, authorBusy, deliveryActive, merge, check });
+    // Niveau de risque : évalué une fois par commit, dès qu'une relecture favorable de ce commit existe.
+    const approvedReview = headSha ? reviews.find((r) => r.headSha === headSha && r.done && !r.error && r.verdict === 'approved') : undefined;
+    const risk = approvedReview && headSha ? await assessRisk(project, pr, dir, headSha, approvedReview.report ?? null) : null;
+    const decision = autoMergeDecision({ pr, headSha, reviews, authorBusy, deliveryActive, merge, check, maxAutoLevel: policy.maxAutoLevel, riskLevel: risk?.level ?? null });
     if (decision.action === 'skip' || decision.action === 'wait') {
       if (decision.action === 'wait' && decision.reason.startsWith(`${MAX_AUTO_REVIEWS} relectures`)) await handOver(project, pr, task.id, policy, decision.reason);
       return note(pr, decision);
@@ -162,6 +169,11 @@ export const deliveryPolicyService = {
       return decision;
     }
 
+    if (decision.action === 'approval') {
+      await askApproval(project, pr, task.id, policy, headSha!, risk);
+      return note(pr, { action: 'wait', reason: `niveau de risque ${decision.level ?? 'inconnu'} au-dessus du plafond ${policy.maxAutoLevel} : accord d'une personne (Livrer)` });
+    }
+
     if (decision.action === 'review') {
       try {
         await reviewService.request({ projectId: project.id, pullRequestId: pr.id }, mergeUserId, { auto: true });
@@ -173,7 +185,9 @@ export const deliveryPolicyService = {
       return decision;
     }
     try {
-      await deliveryService.deliver({ worksessionId: ws.id, taskId: task.id, userId: mergeUserId, deploy: false, auto: { tag: applied.tag ?? '', reviewSessionId: decision.reviewSessionId, prNumber: pr.number } });
+      // Mise en production enchaînée si la politique le prévoit, que le déploiement est configuré et qu'aucun retour arrière ne l'a suspendue.
+      const deploy = policy.autoDeploy && !policy.autoDeploySuspendedAt && Boolean(await deliveryRepository.getConfig(project.id));
+      await deliveryService.deliver({ worksessionId: ws.id, taskId: task.id, userId: mergeUserId, deploy, auto: { tag: applied.tag ?? '', reviewSessionId: decision.reviewSessionId, prNumber: pr.number, riskLevel: risk?.level ?? null } });
     } catch (err) {
       // Refus immédiat (fichiers non commités, opération git en cours…) : nouvel essai au prochain passage.
       return note(pr, { action: 'wait', reason: `livraison refusée : ${(err as Error).message}` });
@@ -290,4 +304,40 @@ async function handOver(project: { id: string; name: string }, pr: TrackedPullRe
     projectId: project.id,
     ...(policy.mergeUserId ? { userId: policy.mergeUserId } : {}),
   });
+}
+
+/**
+ * Niveau de risque du commit relu : règles du dépôt (base) et ligne du relecteur, le plus haut ; rangé une fois par
+ * commit. Un `.skipper/risk.json` invalide vaut niveau 3 (une personne décide et corrige le fichier).
+ */
+async function assessRisk(project: { id: string; gitBranch?: string | null }, pr: TrackedPullRequest, dir: string, sha: string, report: string | null): Promise<PullRequestRisk | null> {
+  const saved = await riskService.get(pr.id);
+  if (saved && saved.sha === sha) return saved;
+  const base = pr.baseBranch || project.gitBranch || 'main';
+  let rules: { level: RiskLevel; reasons: string[] } | null = null;
+  try {
+    const config = await riskService.configFor(dir, base);
+    if (config) rules = await riskService.assessRules(dir, base, sha, config);
+  } catch (err) {
+    rules = { level: 3, reasons: [`règles de risque illisibles : ${(err as Error).message}`] };
+  }
+  const reviewer = reviewRiskLevel(report);
+  const combined = combineRisk(rules, reviewer) ?? { level: 3 as RiskLevel, reasons: ['niveau de risque inconnu : ni règles du dépôt (.skipper/risk.json), ni niveau rendu par le relecteur'] };
+  return riskService.save({ pullRequestId: pr.id, sha, level: combined.level, rulesLevel: rules?.level ?? null, reviewerLevel: reviewer?.level ?? null, reasons: combined.reasons });
+}
+
+/** Niveau au-dessus du plafond : une demande par commit (fil de la tâche, étiquette « accord MEP », notification). */
+async function askApproval(project: { id: string; name: string }, pr: TrackedPullRequest, taskId: string, policy: DeliveryPolicy, sha: string, risk: PullRequestRisk | null): Promise<void> {
+  if (!risk || !(await riskService.markApprovalAsked(pr.id, sha))) return;
+  const mergeUser = policy.mergeUserId ? await userService.get(policy.mergeUserId).catch(() => null) : null;
+  const level = risk.level as RiskLevel;
+  const body = [
+    `**Accord demandé** · PR #${pr.number ?? '?'} « ${pr.title} » : contrôle vert et relecture favorable, mais niveau de risque **${level} (${RISK_LABELS[level]})**, au-dessus du plafond de la politique (${policy.maxAutoLevel}). Skipper ne la fusionne pas seul.`,
+    risk.reasons.length ? `Raisons :\n${risk.reasons.map((r) => `- ${r}`).join('\n')}` : '',
+    `${mergeUser?.email ? `@${mergeUser.email} ` : ''}Pour la livrer : bouton « Livrer » de la tâche ou de la session. Pour la refuser : fermer la PR ou commenter ici.`,
+  ].filter(Boolean).join('\n\n');
+  await taskService.addComment(taskId, body, { type: 'agent', sessionId: null, name: 'Skipper (politique de livraison)' }).catch((err) => log.warn('[deliveries] demande d\'accord dans le fil', err));
+  await taskService.update(taskId, { statusTag: 'accord MEP' }).catch(() => undefined);
+  void notificationService.notify({ type: 'delivery.approval', title: `PR #${pr.number ?? '?'} : accord demandé (niveau ${level})`, message: `${project.name} · ${pr.title}`, link: `/tasks/${taskId}`, projectId: project.id, ...(policy.mergeUserId ? { userId: policy.mergeUserId } : {}) });
+  log.info(`[deliveries] PR #${pr.number ?? '?'} (${project.name}) : niveau ${level} au-dessus du plafond, accord demandé`);
 }
