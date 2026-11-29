@@ -8,6 +8,7 @@ import { DONT_ASK_DENIAL, clockTime, dayLabel, describeTool, formatCost, formatD
 import { describeTaskFeed, type TaskFeedSummary } from '../lib/taskFeed';
 import Markdown from './Markdown';
 import AgentAvatar from './AgentAvatar';
+import AutoTaskCard from './AutoTaskCard';
 import { Avatar } from './Thread';
 import { secretsAnswerText } from './SecretsRequest';
 
@@ -1097,6 +1098,9 @@ export default function Transcript({ events, draft = null, autoScroll = true, te
                 {stamp(true)}⏰ {String(p.message ?? '')}
               </div>,
             );
+          } else if (p.reason === 'task_auto_created') {
+            // Skipper a créé la tâche de la branche au premier fichier modifié : carte avec « Ce n'est pas une tâche ».
+            nodes.push(<AutoTaskCard key={e.id} payload={p} stamp={stamp()} />);
           } else if (p.notice) {
             if (e.id === hiddenWaitNotice) break;
             nodes.push(

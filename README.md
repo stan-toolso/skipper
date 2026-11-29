@@ -76,7 +76,11 @@ Trois notions :
   un statut qui « attend une personne » (À trier, À valider) range la tâche dans « À traiter » et n'est jamais
   « agent arrêté ». Voir `backend/src/tasks/statuses.ts`. Créée et mise à jour par les humains (tableau dans
   l'application) comme par les agents (outils MCP). « Confier à un agent » lance une session avec la
-  tâche comme consigne.
+  tâche comme consigne. **Une tâche = une branche = une pull request** : dès qu'une session modifie un fichier
+  dans un dossier de travail sans tâche, Skipper crée la tâche de sa branche (« en cours », titre provisoire que
+  l'agent précise ; « Ce n'est pas une tâche » l'annule et détache le dossier). La sidebar liste, par projet, les
+  tâches en cours ou qui attendent une intervention (leurs sessions dessous), puis les sessions sans tâche ; l'onglet
+  d'un dossier de tâche est celui de la tâche (fiche, sessions, fichiers, aperçu).
 - **Agent de projet** : membre du projet qui n'est pas une personne (Product Manager, Developer…), avec ses propres
   comptes, ses instructions, ses déclencheurs et ses actions ; un utilisateur de genre « agent », propriétaire des
   sessions qu'il joue. On le convoque en le mentionnant dans le fil d'une tâche, en lui parlant ou en lui confiant

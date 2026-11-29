@@ -5,7 +5,7 @@ import { formatTokens } from '../lib/humanize';
 import PopMenu from '../components/PopMenu';
 import AddMenu from './AddMenu';
 import { useTabs } from './TabsContext';
-import { attachedElsewhere, filesKey, mineFirst, sessionGroups, sessionPagePath, subagentsSummary, type SidebarPage, type SidebarSession } from './workspaces';
+import { attachedElsewhere, filesKey, mineFirst, sessionGroups, sessionPagePath, subagentsSummary, taskKey, type SidebarPage, type SidebarSession } from './workspaces';
 
 export function sessionDotClass(s: Pick<SidebarSession, 'status' | 'activity' | 'pendingRequestCount'>): string {
   if (s.pendingRequestCount > 0) return 'ask';
@@ -157,6 +157,13 @@ export default function WorkspaceTabs() {
           link(files, filesActive, `Fichiers · ${ws.name}`, (
             <>
               <i className="bi bi-folder2-open" /> Fichiers
+            </>
+          ))}
+        {ws.task &&
+          // Dossier d'une tâche : sa fiche (titre, discussion, pull request, livraison) ouvre l'onglet, avant ses sessions.
+          link(taskKey(ws.task.id), location.pathname === taskKey(ws.task.id), `Tâche « ${ws.task.title} » : fiche, discussion, pull request`, (
+            <>
+              <i className="bi bi-check2-square wb-task-icon" /> Tâche
             </>
           ))}
         {sessionGroups(sessions.map((s) => ({ ...s, wsKey: ws.key })), pool).flatMap(({ root, children }) =>

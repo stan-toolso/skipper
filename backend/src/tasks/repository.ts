@@ -39,6 +39,7 @@ interface Row {
   waiting_since?: Date | null;
   wake_at?: Date | null;
   wake_note?: string | null;
+  auto_created_at?: Date | null;
   created_at: Date;
   updated_at: Date;
   completed_at: Date | null;
@@ -134,6 +135,7 @@ const toTask = (r: Row): Task => ({
   completedAt: r.completed_at,
   startedAt: r.started_at ?? null,
   cancelledAt: r.cancelled_at ?? null,
+  autoCreatedAt: r.auto_created_at ?? null,
 });
 
 /** Statuts d'une session qui travaille encore (ou va travailler) : elle tient la tâche. */
@@ -314,9 +316,10 @@ export const taskRepository = {
       const { rows } = await client.query<{ id: string }>(
         `INSERT INTO tasks (project_id, title, description, status, priority, session_id, created_by_type, created_by_session_id, due_date, completed_at,
                             custom_fields, assignee_name, assignee_email, reporter_name, reporter_email, status_tag, tags, auto_start_when_unblocked, auto_start_by_id,
-                            started_at, cancelled_at, summary, state)
+                            started_at, cancelled_at, summary, state, auto_created_at)
          VALUES ($1, $2, $3, $4::task_status, $5, $6, $7, $8, $9, CASE WHEN $4::task_status = 'done' THEN now() ELSE NULL END, $10::jsonb, $11, $12, $13, $14, $15, $16::text[], $17, $18,
-                 CASE WHEN $4::task_status IN ('in_progress', 'done') THEN now() ELSE NULL END, CASE WHEN $4::task_status = 'cancelled' THEN now() ELSE NULL END, $19, $20) RETURNING id`,
+                 CASE WHEN $4::task_status IN ('in_progress', 'done') THEN now() ELSE NULL END, CASE WHEN $4::task_status = 'cancelled' THEN now() ELSE NULL END, $19, $20,
+                 CASE WHEN $21 THEN now() ELSE NULL END) RETURNING id`,
         [
           projectId,
           input.title,
@@ -336,6 +339,7 @@ export const taskRepository = {
           input.autoStartWhenUnblocked ? (input.autoStartById ?? null) : null,
           input.summary?.trim() || null,
           input.state ?? null,
+          Boolean(input.autoCreated),
         ],
       );
       if (input.dependsOn?.length) await setDependencies(client, rows[0].id, input.dependsOn);

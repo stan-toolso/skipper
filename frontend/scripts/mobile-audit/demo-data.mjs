@@ -294,6 +294,8 @@ const S = {
   // Session d'agent archivée d'office à la fin de son tour, dont la demande d'accord attend toujours : la sidebar la montre.
   release: session('s-chris-release', P.site, 'Release du site · 26/11', { owner: U.chris, status: 'COMPLETED', age: 60 * 2, updated: 50, cost: 0.42, archivedAt: ago(50) }),
   blog: session('s-chris-tri-blog', P.site, 'Tri des demandes du blog', { owner: U.chris, requestedBy: U.me, age: 60 * 3, updated: 40, cost: 0.31, branch: null }),
+  // Session lancée sans tâche ; au premier fichier modifié, Skipper a créé la tâche de sa branche (carte « Tâche créée » dans le fil).
+  cookies: session('s-bandeau-cookies', P.site, 'Est-ce que notre bandeau cookies est conforme ?', { activity: 'BUSY', age: 9, updated: 0, cost: 0.12, tokens: 21_000, prompt: 'Est-ce que notre bandeau cookies est conforme ? Si non, corrige-le.' }),
   pdf: session('s-export-pdf', P.api, 'Export des factures en PDF', { owner: U.hugo, activity: 'BUSY', age: 50, updated: 1, cost: 1.12 }),
   revuePdf: session('s-nora-revue-118', P.api, 'Revue de la PR #118', { model: 'claude-haiku-5-5', owner: U.nora, requestedBy: U.hugo, age: 25, updated: 4, cost: 0.22, branch: null }),
   stripe: session('s-stripe-2026-10', P.api, 'Migration vers l’API Stripe 2026-10', { status: 'COMPLETED', age: 60 * 28, updated: 60 * 22, cost: 3.4 }),
@@ -437,6 +439,17 @@ const eventsBySession = {
     ev(s, 10, 'claude.assistant', { parent_tool_use_id: 'tu-cards', message: { content: [{ type: 'text', text: 'Badge ajouté. Je passe au rendu mobile : une colonne sous 640 px.' }] } }),
     said(s, 1, 'Il me reste à relancer le build et à pousser la branche : j’ai besoin de ton accord pour la commande.'),
   ]),
+  's-bandeau-cookies': memo((s) => [
+    ev(s, 9, 'instruction', { text: s.prompt }),
+    ...tool(s, 8, 'ck1', 'Read', { file_path: '/workspace/src/components/Cookies.astro' }, '---\nconst { consent } = Astro.props;\n---\n<div class="cookies">…</div>'),
+    ...tool(s, 8, 'ck2', 'Grep', { pattern: 'consent', path: 'src' }, 'src/components/Cookies.astro\nsrc/layouts/Base.astro\nsrc/lib/analytics.ts'),
+    said(s, 7, 'Non : le refus demande deux clics là où l’acceptation n’en demande qu’un, et les traceurs se chargent avant le choix. Je corrige.'),
+    ...tool(s, 6, 'ck3', 'Edit', { file_path: '/workspace/src/components/Cookies.astro', old_string: '<button class="accept">', new_string: '<button class="refuse">Tout refuser</button>\n<button class="accept">' }, 'The file has been updated.'),
+    ev(s, 5, 'system', { message: 'Tâche créée pour cette branche : « Est-ce que notre bandeau cookies est conforme ? »', notice: true, reason: 'task_auto_created', taskId: T.cookies.id, title: T.cookies.title, branch: 'bandeau-cookies' }),
+    ev(s, 5, 'task_note', { text: '[Tâche créée] Skipper a créé la tâche pour les modifications de cette session sur la branche bandeau-cookies : précise son titre et son résumé avec tasks.update.' }),
+    ...tool(s, 4, 'ck4', 'mcp__tasks__update', { id: T.cookies.id, title: 'Bandeau cookies conforme CNIL', summary: 'Refus en un clic et traceurs chargés après le choix.' }, 'Tâche mise à jour'),
+    ...tool(s, 3, 'ck5', 'Edit', { file_path: '/workspace/src/layouts/Base.astro', old_string: '<script src="/analytics.js">', new_string: '<script src="/analytics.js" data-consent="required">' }, 'The file has been updated.'),
+  ]),
 };
 const defaultEvents = (s) => {
   const list = eventsBySession[s.id];
@@ -477,6 +490,9 @@ function task(p, title, status, priority, opts = {}) {
     statusTag: opts.statusTag ?? null,
     tags: opts.tags ?? [],
     priority,
+    // Créée d'office par Skipper au premier fichier modifié (titre provisoire, « Ce n'est pas une tâche »).
+    autoCreated: Boolean(opts.autoCreated),
+    autoCreatedAt: opts.autoCreated ? ago(opts.age ?? 10) : null,
     sessionIds: opts.sessions?.map((s) => s.id) ?? [],
     session: () => opts.sessions?.[0] ?? null,
     sessionsInCharge: () => (status === 'IN_PROGRESS' ? opts.sessions ?? [] : []),
@@ -527,6 +543,8 @@ function task(p, title, status, priority, opts = {}) {
 const T = {
   tarifs: task(P.site, 'Refondre la page tarifs (offres, comparatif, FAQ)', 'IN_PROGRESS', 'HIGH', { sessions: [S.tarifs], assignee: U.me, tags: ['site', 'design'], due: day(3), state: 'review', summary: 'Rendre la page tarifs lisible en un coup d’œil : trois offres en cartes, un comparatif détaillé et une FAQ, pour réduire les questions au support avant achat.' }),
   contact: task(P.site, 'Le formulaire de contact déborde sur iPhone SE', 'IN_PROGRESS', 'MEDIUM', { sessions: [S.contact], assignee: U.me, tags: ['mobile', 'bug'], summary: 'Sur les petits écrans (iPhone SE), le formulaire de contact sort de la page : le ramener dans la largeur de l’écran.' }),
+  // Créée d'office par Skipper au premier fichier modifié par la session « bandeau cookies » (titre déjà précisé par l'agent).
+  cookies: task(P.site, 'Bandeau cookies conforme CNIL', 'IN_PROGRESS', 'MEDIUM', { sessions: [S.cookies], assignee: U.me, age: 5, updated: 0, autoCreated: true, summary: 'Refus en un clic et traceurs chargés après le choix.', description: 'Tâche créée par Skipper quand la session « Est-ce que notre bandeau cookies est conforme ? » a modifié des fichiers sur la branche `bandeau-cookies` : une tâche = une branche = une pull request.' }),
   seo: task(P.site, 'Balises Open Graph pour les articles du blog', 'TODO', 'LOW', { tags: ['seo'], byAgent: true, reporter: U.chris, state: 'triage' }),
   cas: task(P.site, 'Page « Cas clients » avec trois témoignages', 'TODO', 'MEDIUM', { tags: ['contenu'], assignee: U.lea, due: day(10) }),
   perf: task(P.site, 'Score Lighthouse mobile au-dessus de 90', 'DONE', 'MEDIUM', { tags: ['perf'], updated: 60 * 24 * 2 }),
@@ -701,6 +719,7 @@ const pr = (p, t, number, title, headBranch, stage, opts = {}) => ({
 });
 const pullRequests = [
   pr(P.site, T.tarifs, null, 'Refonte de la page tarifs', 'page-tarifs', 'PENDING'),
+  pr(P.site, T.cookies, null, 'Bandeau cookies conforme CNIL', 'bandeau-cookies', 'PENDING'),
   pr(P.mobile, T.cotis, 42, 'Paiement des cotisations en trois fois', 'max-cotisations', 'TO_MERGE', {
     review: 'APPROVED',
     age: 40,

@@ -53,7 +53,7 @@ function addWorksession(name: string, archivedAt: Date | null = old): string {
   const dir = path.join(wsRoot, name);
   git(main, 'worktree', 'add', '-q', '-b', name, dir, 'origin/main');
   configure(dir);
-  m.records.push({ id: name, projectId: 'p', name, branch: name, label: null, taskId: null, archivedAt, createdAt: old });
+  m.records.push({ id: name, projectId: 'p', name, branch: name, label: null, taskId: null, autoTaskOptOutAt: null, archivedAt, createdAt: old });
   return dir;
 }
 const present = (p: string) => stat(p).then(() => true, () => false);

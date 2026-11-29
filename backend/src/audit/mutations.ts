@@ -113,6 +113,7 @@ export const AUDITED: Record<string, MutationAudit> = {
   moveTask: { action: 'task.move', lookup: ['task', 'id'], details: (a) => ({ toProjectId: a.projectId }) },
   startTaskSession: { action: 'task.start_session', lookup: ['task', 'id'], details: (a, r) => ({ sessionId: r?.id, agentId: a.agentId, provider: a.provider }) },
   resumeTaskSession: { action: 'task.resume_session', lookup: ['task', 'id'], details: (_a, r) => ({ sessionId: r?.id }) },
+  dismissAutoTask: { action: 'task.dismiss_auto', lookup: ['task', 'id'] },
   // Projet.
   createProject: { action: 'project.create', projectFromResult: true, label: (_a, r) => r?.name },
   // Montant tel que saisi, dans l'unité d'affichage (crédits dans une cellule facturée : jamais d'USD).

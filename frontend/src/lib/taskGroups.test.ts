@@ -12,6 +12,7 @@ const task = (over: Partial<Task> & { id: string }): Task => ({
   state: 'todo',
   stateLabel: 'À faire',
   stateAttention: false,
+  autoCreated: false,
   statusTag: null,
   stalledSince: null,
   waitingSince: null,

@@ -27,6 +27,7 @@ import { registerConversationSessionFeed } from './conversations/feed.js';
 import { archiveSessionCascade } from './projects/cleanup.js';
 import { archiveAgentSessionsOfPullRequest } from './pullRequests/archiveOnEnd.js';
 import { registerTaskAutoStart } from './tasks/autoStart.js';
+import { abandonAutoTask, taskForWork } from './tasks/autoTask.js';
 import { registerTaskSessionEnd } from './tasks/endSessions.js';
 import { registerStalledTasks } from './tasks/stalled.js';
 import { taskWaker } from './tasks/wake.js';
@@ -160,6 +161,8 @@ async function main() {
   sessionService.onArchiveWhenDone(archiveSessionCascade);
   // Une session d'agent qui porte une PR ouverte reste active ; elle est rangée à la fusion ou à la fermeture de la PR.
   trackedPullRequestService.onEnded('archive-agent-sessions', async (pr) => void (await archiveAgentSessionsOfPullRequest(pr)));
+  // Une tâche = une branche = une PR : un dossier qui porte des modifications sans tâche en reçoit une, créée d'office.
+  trackedPullRequestService.setLocalWorkHooks({ taskForWork, workAbandoned: abandonAutoTask });
   const closedTerminals = await terminalService.recoverAfterRestart(liveInstances);
   if (closedTerminals) log.info(`[terminals] ${closedTerminals} terminal(aux) fermé(s)`);
   // Conteneurs créés avec d'anciens paramètres (ou une image depuis reconstruite) : supprimés maintenant que rien n'y

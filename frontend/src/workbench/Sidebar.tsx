@@ -23,7 +23,7 @@ import AddMenu from './AddMenu';
 import { useDeletions } from './useDeletions';
 import { useTabs } from './TabsContext';
 import { SubagentsCount, initialsOf, sessionDotClass } from './WorkspaceTabs';
-import { attachedElsewhere, cliSubagentDetail, cliSubagentsLabel, isBackgroundCommand, waitingCommandsHint, mineFirst, openItemsOf, ownerGroups, participates, runLabel, scheduleGroups, sessionGroups, subagentsSummary, workspaceState, type CliSubagent, type ScheduleGroup, type SessionNode, type SidebarProject, type SidebarSession, type OwnerGroup, type SidebarTerminal, type Workspace } from './workspaces';
+import { attachedElsewhere, cliSubagentDetail, cliSubagentsLabel, isBackgroundCommand, waitingCommandsHint, mineFirst, openItemsOf, ownerGroups, participates, runLabel, scheduleGroups, sessionGroups, sidebarTaskVisible, subagentsSummary, taskCardRank, taskKey, workspaceState, type CliSubagent, type ScheduleGroup, type SessionNode, type SidebarProject, type SidebarSession, type OwnerGroup, type SidebarTerminal, type Workspace } from './workspaces';
 import { leaveProjectWindow, openFullSkipper, projectWindowId } from '../lib/projectWindow';
 
 const EXPANDED_KEY = 'skipper.workbench.expanded';
@@ -583,13 +583,15 @@ function TerminalRow({ t, indent }: { t: SidebarTerminal; indent: number }) {
 }
 
 /**
- * Carte d'une session : son état, son nom, sa tâche, les puces de ce qui est ouvert dans son dossier (navigateur,
- * sous-agents qui réclament l'attention, terminaux) et, dépliée, le détail (sous-agents, terminaux). Le dossier de
- * travail (work session) reste invisible : seule sa branche apparaît, dans l'infobulle et la couleur de l'icône (PR).
- * La carte du checkout principal (`primary`) ne subsiste que pour les sessions et terminaux d'avant les work
- * sessions : elle liste ses sessions comme avant.
+ * Carte d'une tâche (`taskMode` : le dossier d'une tâche, une tâche = une branche = une PR) ou d'une session sans
+ * tâche : son état, son nom (titre de la tâche, ou nom de la session), les puces de ce qui est ouvert dans son dossier
+ * (navigateur, sous-agents qui réclament l'attention, terminaux) et, dépliée, le détail : pour une tâche, ses sessions
+ * non archivées (celle du dossier avec ses sous-agents, puis celles de ses autres dossiers `siblings`) ; pour une
+ * session, ses sous-agents et terminaux. Le dossier de travail (work session) reste invisible : seule sa branche
+ * apparaît, dans l'infobulle et la couleur de l'icône (PR). La carte du checkout principal (`primary`) ne subsiste que
+ * pour les sessions et terminaux d'avant les work sessions : elle liste ses sessions comme avant.
  */
-function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, showOthers, onShowOthers, label }: { ws: Workspace; pr: PullRequestRef | null | undefined; /** PR suivie d'un autre dossier du projet (sous-agents dans leur dossier). */ prOf: (worksessionId: string | null) => PullRequestRef | null; expanded: boolean; onToggle: () => void; tabUrl: string | null; filterMine: boolean; showOthers: boolean; onShowOthers: () => void; /** Nom affiché à la place de celui du dossier (session d'exécution sous sa planification : la date seule). */ label?: string }) {
+function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, showOthers, onShowOthers, label, taskMode = false, siblings = [] }: { ws: Workspace; pr: PullRequestRef | null | undefined; /** PR suivie d'un autre dossier du projet (sous-agents dans leur dossier). */ prOf: (worksessionId: string | null) => PullRequestRef | null; expanded: boolean; onToggle: () => void; tabUrl: string | null; filterMine: boolean; showOthers: boolean; onShowOthers: () => void; /** Nom affiché à la place de celui du dossier (session d'exécution sous sa planification : la date seule). */ label?: string; /** Carte d'une tâche : titre de la tâche en tête, ses sessions dépliées dessous. */ taskMode?: boolean; /** Autres dossiers actifs de la même tâche (leurs sessions sont listées sous la carte). */ siblings?: Workspace[] }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -623,9 +625,13 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
   const children = self?.children ?? [];
   // Sous-agents du CLI de la session du dossier (outil Agent) : puce sur la carte repliée, une ligne chacun dépliée.
   const cli = (!ws.primary && session?.subagents) || [];
-  const state = workspaceState([...ws.sessions, ...children.map((c) => c.session)]);
+  const siblingSessions = siblings.flatMap((w) => w.sessions);
+  const state = workspaceState([...ws.sessions, ...siblingSessions, ...children.map((c) => c.session)]);
   const taskChip = ws.task ? taskChipOf(ws.task, session ?? null) : null;
-  const pending = [...ws.sessions, ...children.map((c) => c.session)].reduce((n, s) => n + s.pendingRequestCount, 0);
+  // Carte d'une tâche : son statut ne s'écrit que s'il dit quelque chose (attend une personne, étiquette d'état,
+  // pas « en cours », titre provisoire d'une tâche créée d'office) ; « en cours » est le cas ordinaire.
+  const taskLabel = taskMode && ws.task ? ws.task.statusTag || (ws.task.stateAttention ? (ws.task.stateLabel ?? taskChip?.text ?? null) : ws.task.status !== 'IN_PROGRESS' ? (taskChip?.text ?? null) : ws.task.autoCreated && session && ws.task.title === session.name ? 'titre provisoire' : null) : null;
+  const pending = [...ws.sessions, ...siblingSessions, ...children.map((c) => c.session)].reduce((n, s) => n + s.pendingRequestCount, 0);
   const icon = branchIcon(ws, pr);
   const prWindow = pr ? windowFor(pr) : null;
   // « attend vos instructions » n'est pas écrit : l'anneau du point le dit déjà ; la ligne de méta garde ce qui appelle l'attention.
@@ -684,16 +690,18 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
   const headTo = session ? `/sessions/${session.id}` : tabUrl ?? ws.key;
   const title = ws.primary
     ? `Dossier principal · ${ws.name} · sessions d'avant les work sessions`
-    : `${session ? `${statusTitle(session)}${session.owner ? ` · ${session.owner.name}` : ''}${session.model ? ` · modèle ${session.model}` : ''} · ` : ''}${ws.task ? `Tâche : ${ws.task.title} · ${ws.task.status.toLowerCase()}${ws.task.statusTag ? ` · ${ws.task.statusTag}` : ''} · ` : ''}${icon.title}`;
+    : taskMode && ws.task
+      ? `Tâche « ${ws.task.title} » · ${(ws.task.stateLabel ?? ws.task.status).toLowerCase()}${ws.task.statusTag ? ` · ${ws.task.statusTag}` : ''}${ws.task.autoCreated ? ' · créée d’office par Skipper (titre provisoire)' : ''}${session ? ` · session « ${session.name} » : ${statusTitle(session).toLowerCase()}${session.owner ? ` · ${session.owner.name}` : ''}` : ''}${siblingSessions.length ? ` · ${siblingSessions.length + 1} sessions` : ''} · ${icon.title}`
+      : `${session ? `${statusTitle(session)}${session.owner ? ` · ${session.owner.name}` : ''}${session.model ? ` · modèle ${session.model}` : ''} · ` : ''}${ws.task ? `Tâche : ${ws.task.title} · ${ws.task.status.toLowerCase()}${ws.task.statusTag ? ` · ${ws.task.statusTag}` : ''} · ` : ''}${icon.title}`;
   // Modèle de la session du dossier : signalé sur la carte quand ce n'est pas Opus (planification ou tâche sur Sonnet…).
   const cheapModel = !ws.primary && session?.model && !isOpus(session.model) ? session.model : null;
-  const hasRows = ws.primary ? visibleSessions.length > 0 || ws.terminals.length > 0 || hiddenOthers > 0 || elsewhereSubs.length > 0 : children.length > 0 || cli.length > 0 || ws.terminals.length > 0 || Boolean(session?.browserActive);
+  const hasRows = ws.primary ? visibleSessions.length > 0 || ws.terminals.length > 0 || hiddenOthers > 0 || elsewhereSubs.length > 0 : taskMode || children.length > 0 || cli.length > 0 || ws.terminals.length > 0 || Boolean(session?.browserActive);
   // Ligne de méta (deuxième ligne, jamais plus) : ce qui appelle l'attention, la PR, la tâche, puis ce qui est ouvert
   // dans le dossier. Sans rien de tout cela, la carte tient sur une ligne (le modèle passe alors sur la tête).
   const prPill = pr && PR_PILL[prState(pr)] ? PR_PILL[prState(pr)] : null;
   const subagentsChip = !ws.primary && children.length > 0 && !expanded;
   const cliChip = cli.length > 0 && !expanded;
-  const hasMeta = !ws.primary && Boolean(hint || (ws.task && taskChip) || prPill || subagentsChip || cliChip || shown.length > 0);
+  const hasMeta = !ws.primary && Boolean(hint || (ws.task && taskChip && (!taskMode || taskLabel)) || prPill || subagentsChip || cliChip || shown.length > 0);
   // L'étape de la PR s'écrit toujours en toutes lettres (« #87 à fusionner », « #87 brouillon », « en préparation ») :
   // c'est ce qu'on cherche d'un coup d'œil dans la sidebar ; la pastille colorée la détache du reste de la ligne.
   const prText = pr && prPill ? (pr.number == null ? prPill : `${prLabel(pr)} ${prPill}`) : '';
@@ -703,7 +711,7 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
     </span>
   ) : null;
   return (
-    <div className={`wb-ws${activeKey === ws.key ? ' active' : ''}${session && isCurrent(`/sessions/${session.id}`) ? ' current' : ''}`}>
+    <div className={`wb-ws${taskMode ? ' wb-ws-taskcard' : ''}${activeKey === ws.key ? ' active' : ''}${session && isCurrent(`/sessions/${session.id}`) ? ' current' : ''}`}>
       <div
         className="wb-ws-head"
         title={title}
@@ -778,10 +786,10 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
               <span className="wb-meta-text">{prText}</span>
             </button>
           )}
-          {ws.task && taskChip && (
-            <Link to={`/tasks/${ws.task.id}`} className={`wb-meta-task task-${taskChip.cls}`} title={`Tâche : ${ws.task.title} · ${taskChip.text}${taskChip.tag ? ` · ${taskChip.tag}` : ''}${taskChip.note ? ` · ${taskChip.note}` : ''}`}>
+          {ws.task && taskChip && (!taskMode || taskLabel) && (
+            <Link to={`/tasks/${ws.task.id}`} className={`wb-meta-task task-${taskChip.cls}`} title={taskMode ? `${taskLabel} · ouvrir la fiche de la tâche` : `Tâche : ${ws.task.title} · ${taskChip.text}${taskChip.tag ? ` · ${taskChip.tag}` : ''}${taskChip.note ? ` · ${taskChip.note}` : ''}`}>
               <i className="bi bi-check2-square" />
-              <span className="wb-meta-text">{taskChip.tag || taskChip.text}</span>
+              <span className="wb-meta-text">{taskMode ? taskLabel : taskChip.tag || taskChip.text}</span>
             </Link>
           )}
           {subagentsChip && (
@@ -836,7 +844,15 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
               {elsewhereSubs.length > 0 && <ElsewhereNote subs={elsewhereSubs} poolById={poolById} row />}
             </>
           ) : (
-            session && (
+            session &&
+            (taskMode ? (
+              // Carte d'une tâche dépliée : ses sessions non archivées, celle du dossier (avec son navigateur, ses
+              // sous-agents) puis celles de ses autres dossiers, étiquetées de leur branche.
+              <>
+                <SessionRow s={session} indent={16} children={children} wsKey={ws.key} prOf={prOf} />
+                {siblings.flatMap((w) => w.sessions.map((s) => <SessionRow key={s.id} s={s} indent={16} wsKey={ws.key} elsewhere={w.branch !== ws.branch ? w.branch : null} pr={prOf(w.worksessionId)} prOf={prOf} />))}
+              </>
+            ) : (
               <>
                 {session.browserActive && (
                   <Link to={`/sessions/${session.id}/browser`} className={`wb-row wb-session-row wb-browser-row${current === `/sessions/${session.id}/browser` ? ' active' : ''}`} style={{ paddingLeft: 30 }} title="Voir en direct la page ouverte par l'agent">
@@ -848,7 +864,7 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
                 {/* La carte dépliée liste directement les sous-agents : pas de ligne « N sous-agents » intermédiaire, la carte se replie déjà. */}
                 {children.map((c) => <SessionRow key={c.session.id} s={c.session} indent={16} depth={c.depth} byAgent parentName={c.parentName} elsewhere={null} pr={c.session.wsKey !== ws.key ? prOf(c.session.wsWorksessionId) : null} prOf={prOf} />)}
               </>
-            )
+            ))
           )}
           {ws.terminals.map((t) => (
             <TerminalRow key={t.id} t={t} indent={30} />
@@ -1162,45 +1178,81 @@ export default function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
               {(() => {
                 const showOthers = othersShown.has(p.id);
                 const poolById = new Map(p.sessions.map((s) => [s.id, s]));
-                // Une carte par session de premier niveau (un sous-agent est rangé sous sa parente) ; avec le filtre
-                // « les miennes », les sessions des autres sont comptées, sauf celle affichée. Le dossier principal
-                // n'accueille plus rien : sa carte ne reste que pour les sessions et terminaux d'avant les work sessions.
+                // Une carte par dossier de session de premier niveau (un sous-agent est rangé sous sa parente). Le dossier
+                // principal n'accueille plus rien : sa carte ne reste que pour les sessions et terminaux d'avant les work sessions.
                 const cards = list.filter((ws) => {
                   if (ws.primary) return ws.sessions.length > 0 || ws.terminals.length > 0;
-                  // Un sous-agent dont la parente (ou une aïeule) est dans le projet n'a pas sa carte : il est listé sous elle.
                   return !attachedElsewhere(ws.session!, new Set([ws.session!.id]), poolById);
                 });
-                // Les dossiers de la personne restent à plat ; ceux des autres sont rangés par personne ou agent, sous une
-                // ligne repliable. Avec le filtre « les miennes », ces groupes sont cachés (comptés), sauf celui de la page affichée.
                 // Une session qui attend une réponse (accord, question) reste visible malgré le filtre : c'est là qu'on y répond.
                 const isShown = (ws: Workspace) => location.pathname.startsWith(`/sessions/${ws.session!.id}`) || ws.session!.pendingRequestCount > 0;
-                // Les sessions lancées par une planification se rangent sous une seule ligne, celle de la planification.
-                const { rest: plainCards, groups: runGroups } = scheduleGroups(cards);
-                const { mine: mineCards, groups } = ownerGroups(plainCards, userId);
+                const prOfWs = (ws: Workspace) => (ws.worksessionId ? prByWorksession.get(ws.worksessionId) ?? null : null);
                 const othersVisible = !(filter === 'mine' && !showOthers);
+                // Tâches (une tâche = une branche = une PR) : une carte par tâche — le dossier qui porte sa clé —, ses autres
+                // dossiers actifs dessous. Seules celles en cours ou qui attendent une intervention sont là, rangées par ce qui
+                // est attendu ; les autres restent dans la page Tâches. Avec « les miennes », les tâches des autres sont comptées.
+                const taskHeads = cards.filter((ws) => ws.task && ws.key === taskKey(ws.task.id));
+                const siblingsOf = (head: Workspace) => cards.filter((ws) => ws !== head && !ws.primary && ws.task?.id === head.task!.id);
+                const taskCurrent = (head: Workspace) => location.pathname === head.key || [head, ...siblingsOf(head)].some(isShown);
+                const taskParticipates = (head: Workspace) => [head, ...siblingsOf(head)].some((ws) => participates(ws.session!, userId));
+                const visibleTasks = taskHeads.filter((ws) => sidebarTaskVisible(ws, prOfWs(ws), { siblings: siblingsOf(ws), current: taskCurrent(ws) }));
+                const shownTasks = (othersVisible ? visibleTasks : visibleTasks.filter((ws) => taskParticipates(ws) || taskCurrent(ws))).sort((a, b) => taskCardRank(a, prOfWs(a), siblingsOf(a)) - taskCardRank(b, prOfWs(b), siblingsOf(b)));
+                const restingTasks = taskHeads.length - visibleTasks.length;
+                const hiddenTaskOthers = visibleTasks.length - shownTasks.length;
+                // Sessions sans tâche (et le dossier principal) : à plat pour la personne, sous leur planification, ou rangées
+                // par personne ou agent sous une ligne repliable. Avec « les miennes », ces groupes sont cachés (comptés), sauf
+                // celui de la page affichée.
+                const sessionCards = cards.filter((ws) => ws.primary || !ws.task);
+                const { rest: plainCards, groups: runGroups } = scheduleGroups(sessionCards);
+                const { mine: mineCards, groups } = ownerGroups(plainCards, userId);
                 // Avec « les miennes », un groupe ne garde que les sessions de la personne (celles d'un agent qu'elle a
                 // demandées) et celle de la page affichée.
                 const shownGroups = othersVisible ? groups : groups.map((g) => ({ ...g, items: g.items.filter((ws) => participates(ws.session!, userId) || isShown(ws)) })).filter((g) => g.items.length > 0);
                 const shownCount = new Map(shownGroups.map((g) => [g.key, g.items.length]));
                 const shownRuns = othersVisible ? runGroups : runGroups.filter((g) => g.items.some((ws) => participates(ws.session!, userId) || isShown(ws)));
                 const hiddenOthers = groups.reduce((n, g) => n + g.items.length - (shownCount.get(g.key) ?? 0), 0) + runGroups.filter((g) => !shownRuns.includes(g)).reduce((n, g) => n + g.items.length, 0);
-                const card = (ws: Workspace, label?: string) => (
+                const showAllOthers = () => setOthersShown((prev) => new Set([...prev, p.id]));
+                const card = (ws: Workspace, label?: string, opts: { taskMode?: boolean; siblings?: Workspace[] } = {}) => (
                   <WorkspaceCard
                     key={ws.key}
                     ws={ws}
-                    pr={ws.worksessionId ? prByWorksession.get(ws.worksessionId) : null}
+                    pr={prOfWs(ws)}
                     prOf={prOf}
                     expanded={expanded[ws.key] ?? false}
                     onToggle={() => toggle(ws.key, false)}
                     tabUrl={tabs.find((t) => t.key === ws.key)?.url ?? null}
                     filterMine={filter === 'mine'}
                     showOthers={showOthers}
-                    onShowOthers={() => setOthersShown((prev) => new Set([...prev, p.id]))}
+                    onShowOthers={showAllOthers}
                     label={label}
+                    taskMode={opts.taskMode}
+                    siblings={opts.siblings}
                   />
                 );
+                const hasSessionRows = mineCards.length > 0 || shownRuns.length > 0 || shownGroups.length > 0 || hiddenOthers > 0;
                 return (
                   <>
+                    {(shownTasks.length > 0 || hiddenTaskOthers > 0 || restingTasks > 0) && (
+                      <div className="wb-group-title" title="Tâches en cours ou qui attendent une intervention (une tâche = une branche = une pull request) ; les autres sont dans la page Tâches">
+                        <i className="bi bi-check2-square" /> Tâches{shownTasks.length > 0 && <span className="wb-group-count">· {shownTasks.length}</span>}
+                      </div>
+                    )}
+                    {shownTasks.map((ws) => card(ws, undefined, { taskMode: true, siblings: siblingsOf(ws) }))}
+                    {hiddenTaskOthers > 0 && (
+                      <button type="button" className="wb-row wb-empty wb-row-btn" style={{ paddingLeft: 8 }} title="Afficher les tâches que traitent les autres personnes et les agents" onClick={showAllOthers}>
+                        <i className="bi bi-people me-1" /> + {hiddenTaskOthers} tâche{hiddenTaskOthers > 1 ? 's' : ''} des autres
+                      </button>
+                    )}
+                    {restingTasks > 0 && (
+                      <Link to={`/projects/${p.id}/tasks`} className="wb-row wb-empty wb-empty-link" style={{ paddingLeft: 8 }} title="Tâches au repos (en attente d'une date, terminées ou annulées) : dans la page Tâches">
+                        + {restingTasks} tâche{restingTasks > 1 ? 's' : ''} au repos
+                      </Link>
+                    )}
+                    {taskHeads.length > 0 && hasSessionRows && (
+                      <div className="wb-group-title" title="Sessions sans tâche : elles n'ont rien modifié (questions, analyses, planifications en lecture) ; au premier fichier modifié, une tâche est créée">
+                        <i className="bi bi-chat-dots" /> Sessions
+                      </div>
+                    )}
                     {mineCards.map((ws) => card(ws))}
                     {shownRuns.map((g) => {
                       const groupKey = `schedule:${p.id}:${g.key}`;
@@ -1226,7 +1278,7 @@ export default function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
                       );
                     })}
                     {hiddenOthers > 0 && (
-                      <button type="button" className="wb-row wb-empty wb-row-btn" style={{ paddingLeft: 8 }} title="Afficher les sessions des autres personnes et des agents, rangées par personne ou agent" onClick={() => setOthersShown((prev) => new Set([...prev, p.id]))}>
+                      <button type="button" className="wb-row wb-empty wb-row-btn" style={{ paddingLeft: 8 }} title="Afficher les sessions des autres personnes et des agents, rangées par personne ou agent" onClick={showAllOthers}>
                         <i className="bi bi-people me-1" /> + {hiddenOthers} session{hiddenOthers > 1 ? 's' : ''} des autres
                       </button>
                     )}

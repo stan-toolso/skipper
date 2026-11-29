@@ -121,6 +121,7 @@ import { worksessionRepository } from '../worksessions/repository.js';
 import { worksessionDisk, type WorksessionDiskEntry } from '../worksessions/disk.js';
 import { worksessionLabel, type Worksession } from '../worksessions/types.js';
 import { resumableTaskSession, resumeTaskSession, startTaskSession } from '../tasks/launch.js';
+import { dismissAutoTask } from '../tasks/autoTask.js';
 import { taskService } from '../tasks/service.js';
 import { conversationService } from '../conversations/service.js';
 import type { Conversation, Message, MessageAttachment, MessageReaction } from '../conversations/types.js';
@@ -547,6 +548,7 @@ export const resolvers = {
       return t.sessionIds.map((id) => sessions.find((s) => s.id === id)).filter((s): s is Session => Boolean(s));
     },
     resumableSession: (t: Task) => resumableTaskSession(t),
+    autoCreated: (t: Task) => Boolean(t.autoCreatedAt),
     qualityDelivery: async (t: Task, _: unknown, ctx: Ctx) => (await loadersOf(ctx).taskDeliveryLink(t.id)) ?? null,
     sessions: async (t: Task) => {
       const ids = await taskService.sessionIds(t.id);
@@ -2354,6 +2356,10 @@ export const resolvers = {
     updateTask: async (_: unknown, { id, input }: { id: string; input: GqlTaskInput }, ctx: Ctx) => {
       await guardTask(ctx, id, 'member');
       return taskService.update(id, toTaskInput(input), actorOf(requireUser(ctx)));
+    },
+    dismissAutoTask: async (_: unknown, { id }: { id: string }, ctx: Ctx) => {
+      await guardTask(ctx, id, 'member');
+      return dismissAutoTask(id);
     },
     moveTask: async (_: unknown, args: { id: string; projectId: string }, ctx: Ctx) => {
       await guardTask(ctx, args.id, 'member');

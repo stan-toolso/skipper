@@ -67,6 +67,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'task.move': 'a déplacé la tâche dans un autre projet',
   'task.start_session': 'a confié la tâche à un agent',
   'task.resume_session': 'a repris la tâche',
+  'task.dismiss_auto': 'a refusé la tâche créée d’office (« ce n’est pas une tâche »)',
   'project.create': 'a créé le projet',
   'project.update': 'a modifié le projet',
   'project.budget': 'a changé le budget mensuel du projet',
