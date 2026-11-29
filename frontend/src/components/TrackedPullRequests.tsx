@@ -11,6 +11,8 @@ import {
   prRef,
   REGISTER_PULL_REQUEST,
   RESOLVE_PULL_REQUEST_CONFLICTS,
+  BLOCK_AUTO_MERGE,
+  UNBLOCK_AUTO_MERGE,
   STAGE_LABELS,
   TRACKED_PR_REFETCH,
   UPDATE_PULL_REQUEST,
@@ -54,9 +56,10 @@ export function TrackedPullRequestIndicators({ pr }: { pr: TrackedPullRequestSum
       <PullRequestIndicators pr={{ number: pr.number ?? 0, title: pr.title, url: pr.url, state: 'OPEN', isDraft: pr.isDraft, mergeable: pr.mergeable ?? 'UNKNOWN', reviewDecision: pr.reviewDecision, checksState: pr.checksState, headRefName: '', baseRefName: '' }} showState={false} />
       {pr.attestedCheck && <AttestedCheckBadge check={pr.attestedCheck} />}
       {pr.risk && (
-        <span className={`small ms-1 ${pr.risk.level >= 2 ? 'text-warning' : 'text-secondary'}`} title={`Niveau de risque ${pr.risk.level} (${RISK_LEVELS[pr.risk.level]}) sur ${pr.risk.sha.slice(0, 7)}${pr.risk.reasons.length ? ` : ${pr.risk.reasons.join(' ; ')}` : ''}`}>
+        <span className={`small ms-1 ${pr.risk.level >= 2 ? 'text-warning' : 'text-secondary'}`} title={riskTitle(pr.risk)}>
           <i className="bi bi-speedometer2 me-1" />
           {pr.risk.level}
+          {pr.risk.blockedAt ? <i className="bi bi-hand-index ms-1 text-danger" /> : pr.risk.vetoUntil && !pr.risk.autoMergedAt && new Date(pr.risk.vetoUntil) > new Date() ? <i className="bi bi-hourglass-split ms-1" /> : null}
         </span>
       )}
     </>
@@ -64,6 +67,15 @@ export function TrackedPullRequestIndicators({ pr }: { pr: TrackedPullRequestSum
 }
 
 const RISK_LEVELS = ['routine', 'visible', 'sensible', 'décision'];
+
+/** Info-bulle du niveau de risque : niveau, raisons, délai d'opposition ou blocage. */
+function riskTitle(r: NonNullable<TrackedPullRequestSummary['risk']>): string {
+  const parts = [`Niveau de risque ${r.level} (${RISK_LEVELS[r.level]}) sur ${r.sha.slice(0, 7)}`];
+  if (r.reasons.length) parts.push(r.reasons.join(' ; '));
+  if (r.blockedAt) parts.push(`fusion automatique bloquée${r.blockedReason ? ` : ${r.blockedReason}` : ''}`);
+  else if (r.vetoUntil && !r.autoMergedAt) parts.push(`part le ${new Date(r.vetoUntil).toLocaleString('fr-FR', { weekday: 'long', hour: '2-digit', minute: '2-digit' })} sauf objection`);
+  return parts.join(' · ');
+}
 
 const ATTESTED: Record<AttestedCheck['status'], { icon: string; cls: string; label: string }> = {
   RUNNING: { icon: 'bi-hourglass-split', cls: 'text-secondary', label: 'en cours' },
@@ -135,6 +147,8 @@ export function useTrackedPullRequestActions() {
   const [update] = useMutation(UPDATE_PULL_REQUEST, { refetchQueries: TRACKED_PR_REFETCH });
   const [remove] = useMutation(DELETE_PULL_REQUEST, { refetchQueries: TRACKED_PR_REFETCH });
   const [resolveConflicts] = useMutation<{ resolvePullRequestConflicts: { id: string; name: string } }>(RESOLVE_PULL_REQUEST_CONFLICTS, { refetchQueries: TRACKED_PR_REFETCH });
+  const [blockAutoMerge] = useMutation(BLOCK_AUTO_MERGE, { refetchQueries: TRACKED_PR_REFETCH });
+  const [unblockAutoMerge] = useMutation(UNBLOCK_AUTO_MERGE, { refetchQueries: TRACKED_PR_REFETCH });
   const requestReview = useRequestCodeReview();
   const run = (p: Promise<unknown>) => p.catch((err) => void showError(err));
 
@@ -174,6 +188,13 @@ export function useTrackedPullRequestActions() {
       await run(update({ variables: { id: pr.id, input: { note } } }));
     },
     detachTask: (pr: TrackedPullRequest) => run(update({ variables: { id: pr.id, input: { taskId: null } } })),
+    /** Politique de livraison : la PR n'est plus fusionnée d'office ; elle attend « Livrer ». */
+    block: async (pr: TrackedPullRequest) => {
+      const reason = await prompt({ title: `Bloquer la fusion automatique de ${prRef(pr)}`, placeholder: 'Pourquoi (facultatif)', required: false, confirmLabel: 'Bloquer' });
+      if (reason === null) return;
+      await run(blockAutoMerge({ variables: { pullRequestId: pr.id, reason: reason || null } }));
+    },
+    unblock: (pr: TrackedPullRequest) => run(unblockAutoMerge({ variables: { pullRequestId: pr.id } })),
     untrack: async (pr: TrackedPullRequest) => {
       if (!(await confirm({ title: 'Ne plus suivre', message: `Retirer « ${prRef(pr)} ${pr.title} » du suivi ? La PR GitHub n'est pas touchée ; on peut la suivre de nouveau plus tard.`, confirmLabel: 'Ne plus suivre', danger: true }))) return;
       await run(remove({ variables: { id: pr.id } }));
@@ -201,6 +222,10 @@ export function TrackedPullRequestMenu({ pr, onOpen }: { pr: TrackedPullRequest;
     items.push({ label: `Ouvrir sur ${forgeOfUrl(pr.url)}`, icon: 'bi-box-arrow-up-right', onClick: () => window.open(pr.url, '_blank', 'noopener') });
     if (canRequestReview(pr)) items.push({ label: 'Faire relire par un agent', icon: 'bi-robot', onClick: () => void actions.review(pr) });
     items.push({ label: 'Modifier la note', icon: 'bi-pencil', onClick: () => void actions.editNote(pr) });
+    if (pr.status === 'OPEN' && pr.risk && !pr.risk.autoMergedAt) {
+      if (pr.risk.blockedAt) items.push({ label: 'Débloquer la fusion automatique', icon: 'bi-unlock', onClick: () => void actions.unblock(pr) });
+      else items.push({ label: 'Bloquer la fusion automatique', icon: 'bi-hand-index', danger: true, onClick: () => void actions.block(pr) });
+    }
     if (pr.status === 'OPEN') {
       items.push({ label: 'Marquer comme fusionnée', icon: 'bi-check2-circle', onClick: () => void actions.setStatus(pr, 'MERGED') });
       items.push({ label: 'Marquer comme annulée', icon: 'bi-x-circle', onClick: () => void actions.setStatus(pr, 'CLOSED') });

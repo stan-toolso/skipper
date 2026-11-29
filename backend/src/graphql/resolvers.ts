@@ -724,6 +724,9 @@ export const resolvers = {
     mergeUser: (p: DeliveryPolicy, _: unknown, ctx: Ctx) => userOrNull(ctx, p.mergeUserId),
     defaultMode: (p: DeliveryPolicy) => p.defaultMode.toUpperCase(),
   },
+  PullRequestRisk: {
+    blockedBy: (r: { blockedById: string | null }, _: unknown, ctx: Ctx) => userOrNull(ctx, r.blockedById),
+  },
   DeliveryPolicyRule: {
     mode: (r: DeliveryPolicyRule) => r.mode.toUpperCase(),
   },
@@ -1838,9 +1841,26 @@ export const resolvers = {
       await requireProject(ctx, args.projectId, 'admin');
       return deliveryService.setConfig(args.projectId, args.input ?? null, requireUser(ctx).id);
     },
-    setDeliveryPolicy: async (_: unknown, args: { projectId: string; rules: { tag: string; mode: string }[]; defaultMode?: string | null; reviewAll?: boolean | null; maxAutoLevel?: number | null; autoDeploy?: boolean | null }, ctx: Ctx) => {
+    setDeliveryPolicy: async (
+      _: unknown,
+      args: { projectId: string; rules: { tag: string; mode: string }[]; defaultMode?: string | null; reviewAll?: boolean | null; maxAutoLevel?: number | null; autoDeploy?: boolean | null; vetoMaxLevel?: number | null; vetoMinutes?: number | null; vetoHours?: string | null; dailyDigest?: boolean | null },
+      ctx: Ctx,
+    ) => {
       await requireProject(ctx, args.projectId, 'admin');
-      return deliveryPolicyService.set(args.projectId, args.rules, requireUser(ctx).id, { defaultMode: args.defaultMode, reviewAll: args.reviewAll, maxAutoLevel: args.maxAutoLevel, autoDeploy: args.autoDeploy });
+      const { projectId, rules, ...opts } = args;
+      return deliveryPolicyService.set(projectId, rules, requireUser(ctx).id, opts);
+    },
+    blockAutoMerge: async (_: unknown, args: { pullRequestId: string; reason?: string | null }, ctx: Ctx) => {
+      const pr = await trackedPullRequestService.get(args.pullRequestId);
+      await requireProject(ctx, pr.projectId, 'member');
+      await deliveryPolicyService.block(pr.id, requireUser(ctx).id, args.reason ?? null);
+      return trackedPullRequestService.get(pr.id);
+    },
+    unblockAutoMerge: async (_: unknown, args: { pullRequestId: string }, ctx: Ctx) => {
+      const pr = await trackedPullRequestService.get(args.pullRequestId);
+      await requireProject(ctx, pr.projectId, 'member');
+      await deliveryPolicyService.unblock(pr.id);
+      return trackedPullRequestService.get(pr.id);
     },
     setDeliveryQualitySettings: async (_: unknown, args: { projectId: string; tags?: string[] | null; windowHours?: number | null; reset?: boolean | null }, ctx: Ctx) => {
       await requireProject(ctx, args.projectId, 'admin');

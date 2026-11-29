@@ -12,6 +12,12 @@ interface PolicyRow {
   auto_deploy: boolean | null;
   auto_deploy_suspended_at: Date | null;
   auto_deploy_suspended_reason: string | null;
+  veto_max_level: number | null;
+  veto_minutes: number | null;
+  veto_hours: string | null;
+  veto_suspended_at: Date | null;
+  veto_suspended_reason: string | null;
+  daily_digest: boolean | null;
   merge_user_id: string | null;
   updated_at: Date;
 }
@@ -25,6 +31,12 @@ const toPolicy = (r: PolicyRow): DeliveryPolicy => ({
   autoDeploy: Boolean(r.auto_deploy),
   autoDeploySuspendedAt: r.auto_deploy_suspended_at ?? null,
   autoDeploySuspendedReason: r.auto_deploy_suspended_reason ?? null,
+  vetoMaxLevel: r.veto_max_level ?? null,
+  vetoMinutes: r.veto_minutes ?? 30,
+  vetoHours: r.veto_hours ?? '9-19',
+  vetoSuspendedAt: r.veto_suspended_at ?? null,
+  vetoSuspendedReason: r.veto_suspended_reason ?? null,
+  dailyDigest: Boolean(r.daily_digest),
   mergeUserId: r.merge_user_id,
   updatedAt: r.updated_at,
 });
@@ -275,20 +287,40 @@ export const deliveryRepository = {
 
   /** Projets dont la politique fait travailler Skipper : une règle ou le mode par défaut en fusion automatique, ou la relecture de toutes les PR. */
   async autoMergeProjects(): Promise<DeliveryPolicy[]> {
-    const { rows } = await pool.query<PolicyRow>(`SELECT * FROM delivery_policies WHERE rules @> '[{"mode": "auto_merge"}]'::jsonb OR default_mode = 'auto_merge' OR review_all`);
+    const { rows } = await pool.query<PolicyRow>(`SELECT * FROM delivery_policies WHERE rules @> '[{"mode": "auto_merge"}]'::jsonb OR default_mode = 'auto_merge' OR review_all OR daily_digest`);
     return rows.map(toPolicy);
   },
 
-  /** Enregistre la politique ; réenregistrer réarme la mise en production automatique suspendue. */
-  async setPolicy(projectId: string, rules: DeliveryPolicyRule[], mergeUserId: string, opts: { defaultMode?: DeliveryPolicyMode; reviewAll?: boolean; maxAutoLevel?: number | null; autoDeploy?: boolean } = {}): Promise<DeliveryPolicy> {
+  /** Enregistre la politique ; réenregistrer réarme la mise en production automatique et le délai d'opposition suspendus. */
+  async setPolicy(
+    projectId: string,
+    rules: DeliveryPolicyRule[],
+    mergeUserId: string,
+    opts: { defaultMode?: DeliveryPolicyMode; reviewAll?: boolean; maxAutoLevel?: number | null; autoDeploy?: boolean; vetoMaxLevel?: number | null; vetoMinutes?: number; vetoHours?: string; dailyDigest?: boolean } = {},
+  ): Promise<DeliveryPolicy> {
     const { rows } = await pool.query<PolicyRow>(
-      `INSERT INTO delivery_policies (project_id, rules, merge_user_id, default_mode, review_all, max_auto_level, auto_deploy, updated_at) VALUES ($1, $2::jsonb, $3, $4, $5, $6, $7, now())
+      `INSERT INTO delivery_policies (project_id, rules, merge_user_id, default_mode, review_all, max_auto_level, auto_deploy, veto_max_level, veto_minutes, veto_hours, daily_digest, updated_at)
+       VALUES ($1, $2::jsonb, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
        ON CONFLICT (project_id) DO UPDATE SET rules = EXCLUDED.rules, merge_user_id = EXCLUDED.merge_user_id, default_mode = EXCLUDED.default_mode, review_all = EXCLUDED.review_all,
-         max_auto_level = EXCLUDED.max_auto_level, auto_deploy = EXCLUDED.auto_deploy, auto_deploy_suspended_at = NULL, auto_deploy_suspended_reason = NULL, updated_at = now()
+         max_auto_level = EXCLUDED.max_auto_level, auto_deploy = EXCLUDED.auto_deploy, auto_deploy_suspended_at = NULL, auto_deploy_suspended_reason = NULL,
+         veto_max_level = EXCLUDED.veto_max_level, veto_minutes = EXCLUDED.veto_minutes, veto_hours = EXCLUDED.veto_hours, veto_suspended_at = NULL, veto_suspended_reason = NULL,
+         daily_digest = EXCLUDED.daily_digest, updated_at = now()
        RETURNING *`,
-      [projectId, toJson(rules), mergeUserId, opts.defaultMode ?? 'manual', Boolean(opts.reviewAll), opts.maxAutoLevel ?? null, Boolean(opts.autoDeploy)],
+      [projectId, toJson(rules), mergeUserId, opts.defaultMode ?? 'manual', Boolean(opts.reviewAll), opts.maxAutoLevel ?? null, Boolean(opts.autoDeploy), opts.vetoMaxLevel ?? null, opts.vetoMinutes ?? 30, opts.vetoHours ?? '9-19', Boolean(opts.dailyDigest)],
     );
     return toPolicy(rows[0]);
+  },
+
+  /** Suspend le délai d'opposition (disjoncteur) ; false si il l'était déjà. */
+  async suspendVeto(projectId: string, reason: string): Promise<boolean> {
+    const { rowCount } = await pool.query(`UPDATE delivery_policies SET veto_suspended_at = now(), veto_suspended_reason = $2 WHERE project_id = $1 AND veto_suspended_at IS NULL`, [projectId, reason]);
+    return (rowCount ?? 0) > 0;
+  },
+
+  /** Réserve le bilan du jour (une seule instance, une seule fois par jour) ; false s'il est déjà fait. */
+  async claimDigest(projectId: string, day: string): Promise<boolean> {
+    const { rowCount } = await pool.query(`UPDATE delivery_policies SET last_digest_on = $2::date WHERE project_id = $1 AND daily_digest AND (last_digest_on IS NULL OR last_digest_on < $2::date)`, [projectId, day]);
+    return (rowCount ?? 0) > 0;
   },
 
   /** Suspend la mise en production automatique du projet (retour arrière) ; false si elle l'était déjà. */

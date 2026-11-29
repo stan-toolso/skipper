@@ -24,7 +24,7 @@ export function DeliveryPolicyCard({ projectId, admin, myName }: { projectId: st
   const rules = policy?.rules ?? [];
   const defaultAuto = policy?.defaultMode === 'AUTO_MERGE';
   const reviewAll = Boolean(policy?.reviewAll);
-  const configured = Boolean(rules.length || defaultAuto || reviewAll);
+  const configured = Boolean(rules.length || defaultAuto || reviewAll || policy?.dailyDigest);
   return (
     <Card className="mb-3 deploy-card">
       <Card.Body className="d-flex flex-wrap gap-3 align-items-center">
@@ -58,6 +58,18 @@ export function DeliveryPolicyCard({ projectId, admin, myName }: { projectId: st
                     {policy.autoDeploySuspendedAt ? 'mise en production auto suspendue' : 'mise en production auto'}
                   </Badge>
                 )}
+                {policy?.vetoMaxLevel != null && (
+                  <Badge bg={policy.vetoSuspendedAt ? 'danger' : 'secondary'} className="fw-normal" title={policy.vetoSuspendedReason ?? `Niveaux jusqu'à ${policy.vetoMaxLevel} : partent après ${policy.vetoMinutes} min sans objection (${policy.vetoHours} h)`}>
+                    <i className="bi bi-hourglass-split me-1" />
+                    {policy.vetoSuspendedAt ? 'délai d’opposition suspendu' : `≤ ${policy.vetoMaxLevel} sauf objection (${policy.vetoMinutes} min)`}
+                  </Badge>
+                )}
+                {policy?.dailyDigest && (
+                  <Badge bg="secondary" className="fw-normal" title="Bilan quotidien dans #general">
+                    <i className="bi bi-journal-text me-1" />
+                    bilan quotidien
+                  </Badge>
+                )}
                 {reviewAll && (
                   <Badge bg="info" className="fw-normal" title="Les PR des tâches manuelles sont aussi contrôlées et relues">
                     <i className="bi bi-eyeglasses me-1" />
@@ -68,13 +80,23 @@ export function DeliveryPolicyCard({ projectId, admin, myName }: { projectId: st
               {(defaultAuto || rules.some((r) => r.mode === 'AUTO_MERGE')) && (
                 <div className="small text-secondary mt-1">
                   Pull requests fusionnées par Skipper après le contrôle attesté du commit (si le dépôt en déclare un), une relecture favorable par un agent et une CI verte, avec le compte de {policy?.mergeUser?.name ?? 'personne (compte supprimé)'}. Un contrôle rouge ou une relecture défavorable revient au développeur.{' '}
-                  {policy?.maxAutoLevel != null ? `Au-dessus du niveau ${policy.maxAutoLevel}, une personne donne son accord. ` : ''}
+                  {policy?.maxAutoLevel != null
+                    ? policy.vetoMaxLevel != null && !policy.vetoSuspendedAt
+                      ? `Au-dessus du niveau ${policy.maxAutoLevel} : départ annoncé ${policy.vetoMinutes} min à l’avance (sauf blocage) jusqu’au niveau ${policy.vetoMaxLevel}, accord d’une personne au-delà. `
+                      : `Au-dessus du niveau ${policy.maxAutoLevel}, une personne donne son accord. `
+                    : ''}
                   {policy?.autoDeploy ? 'Mise en production enchaînée, vérifiée, avec retour arrière automatique.' : 'Le déploiement reste manuel.'}
                 </div>
               )}
             </>
           ) : (
             <div className="small text-secondary">Aucune règle : toutes les pull requests sont fusionnées par une personne.</div>
+          )}
+          {policy?.vetoSuspendedAt && (
+            <div className="small text-danger mt-1">
+              <i className="bi bi-exclamation-triangle me-1" />
+              Disjoncteur : {policy.vetoSuspendedReason ?? 'délai d’opposition suspendu'} — réenregistrez la politique pour le réarmer.
+            </div>
           )}
           {policy?.autoDeploySuspendedAt && (
             <div className="small text-danger mt-1">
@@ -104,14 +126,18 @@ function DeliveryPolicyModal({ projectId, policy, myName, onClose }: { projectId
   const [reviewAll, setReviewAll] = useState(Boolean(policy?.reviewAll));
   const [maxAutoLevel, setMaxAutoLevel] = useState<string>(policy?.maxAutoLevel == null ? '' : String(policy.maxAutoLevel));
   const [autoDeploy, setAutoDeploy] = useState(Boolean(policy?.autoDeploy));
+  const [vetoMaxLevel, setVetoMaxLevel] = useState<string>(policy?.vetoMaxLevel == null ? '' : String(policy.vetoMaxLevel));
+  const [vetoMinutes, setVetoMinutes] = useState(String(policy?.vetoMinutes ?? 30));
+  const [vetoHours, setVetoHours] = useState(policy?.vetoHours ?? '9-19');
+  const [dailyDigest, setDailyDigest] = useState(Boolean(policy?.dailyDigest));
   const [save, { loading, error }] = useMutation(SET_DELIVERY_POLICY, { refetchQueries: ['DeliveryPolicy'] });
   const set = (i: number, patch: Partial<Row>) => setRows((list) => list.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const cleaned = rows.filter((r) => r.tag.trim());
   const auto = defaultMode === 'AUTO_MERGE' || cleaned.some((r) => r.mode === 'AUTO_MERGE');
-  const empty = !cleaned.length && defaultMode === 'MANUAL' && !reviewAll;
+  const empty = !cleaned.length && defaultMode === 'MANUAL' && !reviewAll && !dailyDigest;
 
   const submit = async () => {
-    const res = await save({ variables: { projectId, rules: cleaned.map((r) => ({ tag: r.tag.trim(), mode: r.mode })), defaultMode, reviewAll, maxAutoLevel: maxAutoLevel === '' ? null : Number(maxAutoLevel), autoDeploy: auto && autoDeploy } }).catch(() => null);
+    const res = await save({ variables: { projectId, rules: cleaned.map((r) => ({ tag: r.tag.trim(), mode: r.mode })), defaultMode, reviewAll, maxAutoLevel: maxAutoLevel === '' ? null : Number(maxAutoLevel), autoDeploy: auto && autoDeploy, vetoMaxLevel: maxAutoLevel === '' || vetoMaxLevel === '' ? null : Number(vetoMaxLevel), vetoMinutes: Number(vetoMinutes) || 30, vetoHours, dailyDigest } }).catch(() => null);
     if (res?.data) onClose();
   };
 
@@ -172,6 +198,26 @@ function DeliveryPolicyModal({ projectId, policy, myName, onClose }: { projectId
         <div className="small text-secondary mt-1">
           Niveau = le plus haut entre les règles du dépôt (<code>.skipper/risk.json</code> de la branche de base) et le jugement du relecteur. Au-dessus : accord demandé dans le fil de la tâche, puis « Livrer ».
         </div>
+        {maxAutoLevel !== '' && Number(maxAutoLevel) < 3 && (
+          <div className="d-flex flex-wrap gap-2 align-items-center mt-2 small">
+            <Form.Label className="mb-0 text-nowrap" htmlFor="delivery-veto-level">
+              Au-dessus, partir sauf objection jusqu’au niveau
+            </Form.Label>
+            <Form.Select id="delivery-veto-level" value={vetoMaxLevel} onChange={(e) => setVetoMaxLevel(e.target.value)} size="sm" style={{ width: 'auto' }}>
+              <option value="">aucun (accord explicite)</option>
+              {LEVELS.map((l, i) => (i > Number(maxAutoLevel) ? <option key={i} value={i}>{i} · {l}</option> : null))}
+            </Form.Select>
+            {vetoMaxLevel !== '' && (
+              <>
+                <span>après</span>
+                <Form.Control type="number" min={5} max={1440} value={vetoMinutes} onChange={(e) => setVetoMinutes(e.target.value)} size="sm" style={{ width: '5rem' }} aria-label="Délai d'opposition en minutes" />
+                <span>min, entre</span>
+                <Form.Control value={vetoHours} onChange={(e) => setVetoHours(e.target.value)} size="sm" style={{ width: '5rem' }} aria-label="Plage horaire (heure de Paris)" />
+                <span>h (Paris)</span>
+              </>
+            )}
+          </div>
+        )}
         <Form.Check
           className="small mt-2"
           id="delivery-auto-deploy"
@@ -179,6 +225,13 @@ function DeliveryPolicyModal({ projectId, policy, myName, onClose }: { projectId
           disabled={!auto}
           onChange={(e) => setAutoDeploy(e.target.checked)}
           label="Mettre en production après une fusion automatique (déploiement configuré, vérification puis retour arrière s’il échoue)"
+        />
+        <Form.Check
+          className="small mt-2"
+          id="delivery-daily-digest"
+          checked={dailyDigest}
+          onChange={(e) => setDailyDigest(e.target.checked)}
+          label="Bilan quotidien des livraisons dans #general (8 h)"
         />
         {auto && (
           <Alert variant="warning" className="small py-2 mt-2 mb-0">

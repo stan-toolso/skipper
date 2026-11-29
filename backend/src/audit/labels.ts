@@ -115,6 +115,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'delivery.deploy_recorded': 'a déclaré le déploiement',
   'delivery.config': 'a configuré le déploiement du projet',
   'delivery.policy': 'a modifié la politique de livraison du projet',
+  'delivery.block': 'a bloqué la fusion automatique de la pull request',
+  'delivery.unblock': 'a débloqué la fusion automatique de la pull request',
   'delivery.auto_merge': 'a lancé la fusion automatique de',
   'delivery.quality_settings': 'a réglé les tâches qualité des livraisons',
   'delivery.task_link': 'a corrigé le rattachement de la tâche à une livraison',
