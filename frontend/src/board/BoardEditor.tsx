@@ -3,9 +3,9 @@ import { useState } from 'react';
 import { Badge, Button, Form, Modal, Nav, Spinner } from 'react-bootstrap';
 import { useSessionLauncher } from '../components/SessionLauncher';
 import TagsInput from '../components/TagsInput';
-import { COCKPIT_LAYOUT_HISTORY, COCKPIT_PINNABLE_PAGES, OPEN_PAGE_TO_PROJECT, type CockpitLayoutVersion, type PinnablePage } from '../graphql/cockpit';
+import { BOARD_LAYOUT_HISTORY, BOARD_PINNABLE_PAGES, OPEN_PAGE_TO_PROJECT, type BoardLayoutVersion, type PinnablePage } from '../graphql/board';
 import { timeAgo } from '../lib/humanize';
-import type { CockpitContext } from './registry';
+import type { BoardContext } from './registry';
 import { REGION_LABELS, diffLayouts, newBlockId, type Block, type BlockParams, type Layout, type Region, type WidgetDef, type WidgetParam } from './types';
 import { SUMMON_AGENT } from '../graphql/agents';
 import { useNavigate } from 'react-router-dom';
@@ -22,7 +22,7 @@ const KIND_ICONS: Record<string, { icon: string; label: string }> = {
   SLIDES: { icon: 'bi-easel', label: 'Diapositives' },
 };
 
-export function AddBlockModal({ region, catalog, layout, ctx, scope, onClose, onAdd }: { region: Region; catalog: WidgetDef[]; layout: Layout; ctx: CockpitContext; scope: string; onClose: () => void; onAdd: (block: Block) => void }) {
+export function AddBlockModal({ region, catalog, layout, ctx, scope, onClose, onAdd }: { region: Region; catalog: WidgetDef[]; layout: Layout; ctx: BoardContext; scope: string; onClose: () => void; onAdd: (block: Block) => void }) {
   const [pane, setPane] = useState<Pane>('builtin');
   const [wish, setWish] = useState('');
   const { openNewSession } = useSessionLauncher();
@@ -36,7 +36,7 @@ export function AddBlockModal({ region, catalog, layout, ctx, scope, onClose, on
   const projectId = ctx.kind === 'project' ? ctx.project?.project.id ?? null : null;
   const askAgent = () => {
     const where = ctx.kind === 'project' ? `du tableau de bord du projet « ${ctx.project?.project.name ?? ''} »` : 'de mon accueil';
-    const prompt = `Configure l'agencement ${where} (portée \`${scope}\`, outils du serveur MCP \`cockpit\`).\n\nDemande : ${wish.trim() || '…'}\n\nRegarde d'abord \`cockpit.get\` (agencement actuel et catalogue des blocs natifs). Préfère un bloc natif paramétré quand il répond au besoin ; place le bloc dans la région « ${REGION_LABELS[region].toLowerCase()} »${region === 'tiles' ? ' (un artefact en tuile est un indicateur : une grande valeur et une ligne de détail, le titre du bloc sert de libellé)' : ''}. Enregistre avec \`cockpit.update\` (une note de version qui dit ce qui change), puis dis-moi ce que tu as modifié.`;
+    const prompt = `Configure l'agencement ${where} (portée \`${scope}\`, outils du serveur MCP \`board\`).\n\nDemande : ${wish.trim() || '…'}\n\nRegarde d'abord \`board.get\` (agencement actuel et catalogue des blocs natifs). Préfère un bloc natif paramétré quand il répond au besoin ; place le bloc dans la région « ${REGION_LABELS[region].toLowerCase()} »${region === 'tiles' ? ' (un artefact en tuile est un indicateur : une grande valeur et une ligne de détail, le titre du bloc sert de libellé)' : ''}. Enregistre avec \`board.update\` (une note de version qui dit ce qui change), puis dis-moi ce que tu as modifié.`;
     if (pm) {
       summon({ variables: { id: pm.id, text: prompt } })
         .then((res) => {
@@ -198,8 +198,8 @@ function ParamField({ param: p, value, onChange }: { param: WidgetParam; value: 
 }
 
 export function HistoryModal({ scope, canEdit, onRestore, onClose }: { scope: string; canEdit: boolean; onRestore: (version: number) => void; onClose: () => void }) {
-  const { data, loading } = useQuery<{ cockpitLayoutHistory: CockpitLayoutVersion[] }>(COCKPIT_LAYOUT_HISTORY, { variables: { scope }, fetchPolicy: 'network-only' });
-  const versions = data?.cockpitLayoutHistory ?? [];
+  const { data, loading } = useQuery<{ boardLayoutHistory: BoardLayoutVersion[] }>(BOARD_LAYOUT_HISTORY, { variables: { scope }, fetchPolicy: 'network-only' });
+  const versions = data?.boardLayoutHistory ?? [];
   return (
     <Modal show onHide={onClose} centered>
       <Modal.Header closeButton>
@@ -239,8 +239,8 @@ export function HistoryModal({ scope, canEdit, onRestore, onClose }: { scope: st
 
 /** Artefacts épinglables : ceux du projet (ou les miens et mes favoris sur l'accueil), avec leur visibilité pour l'équipe. */
 function ArtifactsPane({ projectId, shared, layout, onAdd }: { projectId: string | null; shared: boolean; layout: Layout; onAdd: (page: PinnablePage) => void }) {
-  const { data, loading } = useQuery<{ sharedPages: PinnablePage[] }>(COCKPIT_PINNABLE_PAGES, { variables: { projectId }, fetchPolicy: 'cache-and-network' });
-  const [open, { loading: opening }] = useMutation(OPEN_PAGE_TO_PROJECT, { refetchQueries: ['CockpitPinnablePages'] });
+  const { data, loading } = useQuery<{ sharedPages: PinnablePage[] }>(BOARD_PINNABLE_PAGES, { variables: { projectId }, fetchPolicy: 'cache-and-network' });
+  const [open, { loading: opening }] = useMutation(OPEN_PAGE_TO_PROJECT, { refetchQueries: ['BoardPinnablePages'] });
   const pages = data?.sharedPages ?? [];
   const pinned = new Set(layout.blocks.filter((b): b is Extract<Block, { kind: 'artifact' }> => b.kind === 'artifact').map((b) => b.artifact));
   if (loading && !data) return <div className="text-secondary small"><Spinner animation="border" size="sm" /> Artefacts…</div>;

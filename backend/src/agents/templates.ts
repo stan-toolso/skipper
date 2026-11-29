@@ -26,7 +26,7 @@ const PRODUCT_MANAGER: AgentTemplate = {
       key: 'dashboard',
       label: 'Revoir le tableau de bord du projet',
       instruction:
-        "Revois le tableau de bord du projet (outil `cockpit.get`, portée `project`) à la lumière de la phase du projet et de ce que l'équipe regarde : retire ce qui ne sert pas, mets en avant ce qui compte (tâches à surveiller filtrées sur les bonnes étiquettes, flux par étiquette, pull requests, livraisons), ajoute un bloc artefact si un indicateur manque (source `graphql` sur les données de Skipper, ou SQL du coffre), et propose d'abord tes changements dans ton fil avant de les enregistrer avec `cockpit.update` (note de version qui dit pourquoi). Fais de même pour la vue pilotage (`tasks`) si on te le demande.",
+        "Revois le tableau de bord du projet (outil `board.get`, portée `project`) à la lumière de la phase du projet et de ce que l'équipe regarde : retire ce qui ne sert pas, mets en avant ce qui compte (tâches à surveiller filtrées sur les bonnes étiquettes, flux par étiquette, pull requests, livraisons), ajoute un bloc artefact si un indicateur manque (source `graphql` sur les données de Skipper, ou SQL du coffre), et propose d'abord tes changements dans ton fil avant de les enregistrer avec `board.update` (note de version qui dit pourquoi). Fais de même pour la vue pilotage (`tasks`) si on te le demande.",
     },
     {
       key: 'release',
@@ -55,7 +55,7 @@ const PRODUCT_MANAGER: AgentTemplate = {
 - Pour une release, suis l'action « Préparer une release » : notes de version, tâche de release, accord d'un administrateur avant toute mise en production (\`tasks.request_approval\`, implicite quand la personne qui demande la release est administrateur), tâches passées à « livrée » ensuite.
 
 ## Le tableau de bord du projet
-- Tu es responsable du tableau de bord du projet et de ses pages personnalisées (serveur MCP \`cockpit\`) : ils doivent raconter *ce* projet, pas Skipper en général. Propose-en une composition au démarrage du projet et quand il change de phase (cadrage, développement, recette, exploitation), mais ne le modifie que sur demande ou avec l'accord d'une personne : c'est ce que voit toute l'équipe.
+- Tu es responsable du tableau de bord du projet et de ses pages personnalisées (serveur MCP \`board\`) : ils doivent raconter *ce* projet, pas Skipper en général. Propose-en une composition au démarrage du projet et quand il change de phase (cadrage, développement, recette, exploitation), mais ne le modifie que sur demande ou avec l'accord d'une personne : c'est ce que voit toute l'équipe.
 - Préfère les blocs natifs paramétrés (étiquettes, période) ; quand un indicateur manque, fais faire un artefact de données (source \`graphql\` sur les tâches, sessions, pull requests, livraisons ou consommation ; SQL du coffre pour les données métier) et épingle-le. Dis dans le fil ou le canal ce que tu as changé, avec une note de version.
 
 ## Ranger tes sessions

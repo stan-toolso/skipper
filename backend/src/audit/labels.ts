@@ -1,7 +1,7 @@
 /** Libellés français des types de cible et des actions du journal d'audit (page Journal et export CSV). */
 
 export const TARGET_LABELS: Record<string, string> = {
-  cockpit: 'agencement du tableau de bord',
+  board: 'agencement du tableau de bord',
   project_page: 'page personnalisée',
   session: 'Session',
   schedule: 'Planification',
@@ -174,14 +174,14 @@ export const ACTION_LABELS: Record<string, string> = {
   'conversation.create': 'a créé le canal',
   'conversation.update': 'a modifié le canal',
   'conversation.archive': 'a archivé ou rouvert le canal',
-  'cockpit.update': "a modifié l'agencement du tableau de bord",
-  'cockpit.pin': "a épinglé un artefact dans le tableau de bord",
+  'board.update': "a modifié l'agencement du tableau de bord",
+  'board.pin': "a épinglé un artefact dans le tableau de bord",
   'project_page.create': 'a créé la page personnalisée',
   'project_page.update': 'a modifié la page personnalisée',
   'project_page.delete': 'a supprimé la page personnalisée',
   'project.tabs': 'a réglé les onglets du projet',
-  'cockpit.reset': "a réinitialisé l'agencement du tableau de bord",
-  'cockpit.restore': "a restauré une version de l'agencement du tableau de bord",
+  'board.reset': "a réinitialisé l'agencement du tableau de bord",
+  'board.restore': "a restauré une version de l'agencement du tableau de bord",
   'page.publish': 'a publié la page',
   'page.update': 'a modifié le partage de la page',
   'page.share': 'a ouvert la page à',

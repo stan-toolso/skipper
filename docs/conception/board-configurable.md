@@ -1,6 +1,6 @@
-# Cockpit configurable : tableaux de bord et pages composables
+# Tableaux de bord configurables : tableaux de bord et pages composables
 
-*Proposition de conception, 12 novembre 2026. Demande de Stan : « j'ai maintenant des artefacts de type tableau de bord qui se rafraîchissent ; j'aimerais que les sessions puissent configurer le tableau de bord même du projet de la même façon, et que pas mal d'endroits du cockpit soient configurables par l'utilisateur : tableau de bord global, par projet, par agent, pilotage des tâches, pages projet personnalisées. Configuration via l'interface et via une session. »*
+*Proposition de conception, 12 novembre 2026. Demande de Stan : « j'ai maintenant des artefacts de type tableau de bord qui se rafraîchissent ; j'aimerais que les sessions puissent configurer le tableau de bord même du projet de la même façon, et que pas mal d'endroits des tableaux de bord soient configurables par l'utilisateur : tableau de bord global, par projet, par agent, pilotage des tâches, pages projet personnalisées. Configuration via l'interface et via une session. »*
 
 Session de conception : https://skipper.toolso.io/sessions/ed3b7bb4-e5fd-4f83-a3ba-59cdca213630
 
@@ -12,19 +12,19 @@ Session de conception : https://skipper.toolso.io/sessions/ed3b7bb4-e5fd-4f83-a3
 
 Skipper a aujourd'hui **deux mondes qui ne se touchent pas** :
 
-- **Le cockpit natif** : la page d'accueil (`DashboardPage`), le tableau de bord d'un projet (`ProjectDetailPage`), la vue pilotage des tâches (`TaskDashboard`), la fiche d'un agent (`AgentPage`). Ces pages sont **figées dans le code** : leurs tuiles, leurs sections, leurs seuils (« 24 h », « 8 semaines », « 5 tâches ») sont les mêmes pour tout le monde. Elles sont riches en interactions natives (répondre à une demande, reprendre une session, ouvrir une tâche, lancer une release, parler dans `#général`) et respectent les droits de chaque personne.
-- **Les artefacts** : des pages HTML écrites par les agents, publiées à un lien, et depuis le 10/11 des **artefacts de données** dont les chiffres viennent de sources SQL ou de scripts que Skipper rafraîchit tout seul. Ils sont libres, versionnés, commentables, mais **vivent à côté** du cockpit : pour les voir il faut aller dans la galerie ou les épingler en favori dans la sidebar.
+- **Les tableaux de bord natifs** : la page d'accueil (`DashboardPage`), le tableau de bord d'un projet (`ProjectDetailPage`), la vue pilotage des tâches (`TaskDashboard`), la fiche d'un agent (`AgentPage`). Ces pages sont **figées dans le code** : leurs tuiles, leurs sections, leurs seuils (« 24 h », « 8 semaines », « 5 tâches ») sont les mêmes pour tout le monde. Elles sont riches en interactions natives (répondre à une demande, reprendre une session, ouvrir une tâche, lancer une release, parler dans `#général`) et respectent les droits de chaque personne.
+- **Les artefacts** : des pages HTML écrites par les agents, publiées à un lien, et depuis le 10/11 des **artefacts de données** dont les chiffres viennent de sources SQL ou de scripts que Skipper rafraîchit tout seul. Ils sont libres, versionnés, commentables, mais **vivent à côté** des tableaux de bord : pour les voir il faut aller dans la galerie ou les épingler en favori dans la sidebar.
 
-Le besoin est de **réunir les deux** : que le cockpit garde ses blocs natifs et leurs interactions, mais devienne **composable** (choisir, ordonner, paramétrer les blocs) et **extensible** (y mettre des blocs faits par les agents, alimentés par les données de Skipper ou par celles des systèmes du projet).
+Le besoin est de **réunir les deux** : que les tableaux de bord gardent leurs blocs natifs et leurs interactions, mais deviennent **composable** (choisir, ordonner, paramétrer les blocs) et **extensible** (y mettre des blocs faits par les agents, alimentés par les données de Skipper ou par celles des systèmes du projet).
 
 ### 1.2 Pourquoi c'est important
 
 - **Chaque projet a son pilotage.** Un projet client orienté livraison veut voir les PR, la CI et les déploiements ; un projet de contenu veut ses artefacts et ses planifications ; l'espace personnel veut ses chats. Aujourd'hui, tout le monde voit les mêmes douze sections, dont la moitié ne le concerne pas.
-- **Les agents sont les meilleurs placés pour construire la vue.** Le Product Manager connaît les étiquettes d'état du projet, les métriques qui comptent, les sources (base du client, API). Il devrait pouvoir dire « voilà votre tableau de bord », et le refaire quand le projet change de phase. C'est déjà vrai pour les artefacts ; ça doit l'être pour le cockpit.
-- **Le cockpit est la vitrine de Skipper chez un client** (offre hébergée multi-clients à venir). Un tableau de bord qui raconte *le* projet, et non Skipper en général, change la perception du produit.
+- **Les agents sont les meilleurs placés pour construire la vue.** Le Product Manager connaît les étiquettes d'état du projet, les métriques qui comptent, les sources (base du client, API). Il devrait pouvoir dire « voilà votre tableau de bord », et le refaire quand le projet change de phase. C'est déjà vrai pour les artefacts ; ça doit l'être pour les tableaux de bord.
+- **Les tableaux de bord sont la vitrine de Skipper chez un client** (offre hébergée multi-clients à venir). Un tableau de bord qui raconte *le* projet, et non Skipper en général, change la perception du produit.
 - **Les données de Skipper lui-même sont une mine inexploitée** : tâches, sessions, PR, livraisons, consommation, conversations. Seul le projet « Skipper » peut les requêter en SQL par le coffre ; un projet client n'y a pas accès. Un bloc « cycle time par étiquette » ou « ce que Ben a livré cette semaine » doit pouvoir se construire sans accès à la base.
 
-### 1.3 Les endroits du cockpit concernés
+### 1.3 Les tableaux de bord concernés
 
 | Endroit | Aujourd'hui | Qui devrait le composer | Partagé ? |
 |---|---|---|---|
@@ -48,7 +48,7 @@ Le besoin est de **réunir les deux** : que le cockpit garde ses blocs natifs et
 
 ### 1.5 Ce qu'on ne veut pas
 
-- **Remplacer le cockpit par une page HTML générée** : on perdrait les interactions natives (répondre à une demande, reprendre une session, le canal embarqué), les droits par personne, le thème, le mobile, et toute personne non technique serait dépendante d'un agent pour le moindre changement. Le cockpit reste natif ; il devient composable.
+- **Remplacer les tableaux de bord par une page HTML générée** : on perdrait les interactions natives (répondre à une demande, reprendre une session, le canal embarqué), les droits par personne, le thème, le mobile, et toute personne non technique serait dépendante d'un agent pour le moindre changement. Les tableaux de bord restent natifs ; ils deviennent composables.
 - **Un éditeur de widgets « no-code » complet** (constructeur de requêtes, de graphiques) : c'est le travail de l'agent. L'interface règle, ordonne, épingle, paramètre ; l'agent construit.
 - **Des configurations qui divergent en silence** : ce que l'agent écrit et ce que la personne règle passent par **le même objet**, versionné et audité, avec un « Réinitialiser » qui ramène à la vue de référence.
 
@@ -56,10 +56,10 @@ Le besoin est de **réunir les deux** : que le cockpit garde ses blocs natifs et
 
 ## 2. Principes
 
-1. **Un tableau de bord est une liste de blocs dans des régions.** Les régions sont fixes et simples (tuiles, colonne principale, colonne latérale, pleine largeur) ; le responsive est celui du cockpit d'aujourd'hui. Pas de grille libre à la Grafana : trop d'effort, mauvais sur mobile, inutile pour le besoin.
+1. **Un tableau de bord est une liste de blocs dans des régions.** Les régions sont fixes et simples (tuiles, colonne principale, colonne latérale, pleine largeur) ; le responsive est celui des tableaux de bord d'aujourd'hui. Pas de grille libre à la Grafana : trop d'effort, mauvais sur mobile, inutile pour le besoin.
 2. **Deux familles de blocs, un seul modèle.** Les **blocs natifs** (ceux d'aujourd'hui, extraits en catalogue, avec des paramètres) et les **blocs artefacts** (une page HTML de l'agent, dans un cadre en bac à sable, exactement comme un artefact, avec ses sources et son rafraîchissement). Un bloc natif est un composant React ; un bloc artefact est un `<iframe>` vers `/api/shared/<id>?embed=1`.
 3. **La vue de référence est celle d'aujourd'hui.** Chaque endroit a un **agencement par défaut** écrit en code, identique à l'actuel : rien ne change pour personne tant qu'on ne touche à rien. « Réinitialiser » y revient.
-4. **Même objet, même service, qu'on passe par l'interface ou par une session.** `cockpitService.save(scope, layout, actor)` : validation, nouvelle version, audit, notification. L'outil MCP et la mutation GraphQL l'appellent tous les deux.
+4. **Même objet, même service, qu'on passe par l'interface ou par une session.** `boardService.save(scope, layout, actor)` : validation, nouvelle version, audit, notification. L'outil MCP et la mutation GraphQL l'appellent tous les deux.
 5. **Les droits sont ceux des données, jamais ceux de l'agencement.** Un bloc natif ne montre que ce que la personne a le droit de voir (la tuile coût n'apparaît qu'en crédits ou pour un super administrateur, comme aujourd'hui). Un bloc artefact est servi par `viewRoute`, qui revérifie l'accès de la personne à chaque chargement. Épingler un artefact ne donne aucun droit dessus.
 6. **Les données de Skipper deviennent une source comme les autres**, à travers l'API GraphQL existante, exécutée **avec les droits de la personne qui regarde**. C'est ce qui permet aux agents de construire des blocs sur les tâches, sessions, PR, livraisons et coûts de n'importe quel projet, sans SQL et sans fuite.
 7. **Réversible.** Chaque enregistrement crée une version ; l'historique est consultable et restaurable ; un agent qui casse un tableau de bord se défait en un clic.
@@ -88,7 +88,7 @@ L'espace personnel est un projet : son aperçu est `project:<id>` avec un défau
 
 ### 3.2 L'agencement (`layout`)
 
-Un document JSON, validé par un schéma zod (`cockpit/layout.ts`, pur et testé) :
+Un document JSON, validé par un schéma zod (`board/layout.ts`, pur et testé) :
 
 ```json
 {
@@ -118,7 +118,7 @@ Les blocs natifs retirés n'apparaissent pas (absence = masqué). Quand Skipper 
 
 ```sql
 -- Un agencement par portée (user_id renseigné seulement pour `home`).
-CREATE TABLE cockpit_layouts (
+CREATE TABLE board_layouts (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   scope       text NOT NULL,                      -- 'home', 'project:<id>', 'project:<id>:tasks', 'agent:<id>', 'project:<id>:page:<slug>'
   user_id     uuid REFERENCES users (id) ON DELETE CASCADE,
@@ -130,8 +130,8 @@ CREATE TABLE cockpit_layouts (
   UNIQUE (scope, user_id)
 );
 -- Historique complet : chaque enregistrement fige l'agencement précédent (petits documents).
-CREATE TABLE cockpit_layout_versions (
-  layout_id   uuid NOT NULL REFERENCES cockpit_layouts (id) ON DELETE CASCADE,
+CREATE TABLE board_layout_versions (
+  layout_id   uuid NOT NULL REFERENCES board_layouts (id) ON DELETE CASCADE,
   version     int  NOT NULL,
   layout      jsonb NOT NULL,
   author_id   uuid REFERENCES users (id) ON DELETE SET NULL,
@@ -155,13 +155,13 @@ CREATE TABLE project_pages (
 ALTER TABLE projects ADD COLUMN tabs jsonb NOT NULL DEFAULT '{}';   -- { "hidden": ["repo","pullRequests"], "order": [...] }
 ```
 
-Audit (`dev/journal-audit`) : mutations `cockpit.update`, `cockpit.reset`, `project_page.create|update|delete`, `project.tabs`. Export d'un projet (`dev/export-import`) : agencements du projet, pages personnalisées et onglets ; les artefacts épinglés sont référencés par identifiant et suivent l'export des artefacts du projet (à ajouter si ce n'est pas déjà fait, voir § 9).
+Audit (`dev/journal-audit`) : mutations `board.update`, `board.reset`, `project_page.create|update|delete`, `project.tabs`. Export d'un projet (`dev/export-import`) : agencements du projet, pages personnalisées et onglets ; les artefacts épinglés sont référencés par identifiant et suivent l'export des artefacts du projet (à ajouter si ce n'est pas déjà fait, voir § 9).
 
 ---
 
 ## 4. Les blocs natifs : le catalogue
 
-Les sections d'aujourd'hui deviennent des composants enregistrés dans un **catalogue** (`frontend/src/cockpit/widgets/`, un module par bloc, index `catalog.ts`), décrits aussi côté serveur (`backend/src/cockpit/catalog.ts` : clé, libellé, description, portées admises, région par défaut, schéma des paramètres, singleton ou non) pour que les agents les découvrent et que la validation soit la même partout.
+Les sections d'aujourd'hui deviennent des composants enregistrés dans un **catalogue** (`frontend/src/board/widgets/`, un module par bloc, index `catalog.ts`), décrits aussi côté serveur (`backend/src/board/catalog.ts` : clé, libellé, description, portées admises, région par défaut, schéma des paramètres, singleton ou non) pour que les agents les découvrent et que la validation soit la même partout.
 
 | Clé | Bloc | Portées | Paramètres |
 |---|---|---|---|
@@ -203,7 +203,7 @@ Règles d'implémentation :
 
 ## 5. Les blocs artefacts : un artefact dans un cadre
 
-Un bloc artefact, c'est **un artefact existant** affiché dans le cockpit. Rien de nouveau dans son contrat de base : HTML autonome, sources, versions, commentaires, `window.Skipper.data`. Ce qui s'ajoute :
+Un bloc artefact, c'est **un artefact existant** affiché dans un tableau de bord. Rien de nouveau dans son contrat de base : HTML autonome, sources, versions, commentaires, `window.Skipper.data`. Ce qui s'ajoute :
 
 ### 5.1 Mode `embed`
 
@@ -229,21 +229,21 @@ Un artefact `data` ou `page` ordinaire reste épinglable (en `full` par défaut,
 Épingler un artefact dans une portée **partagée** suppose que l'équipe puisse le voir. On ajoute un niveau de visibilité **« membres du projet »** aux artefacts (`shared_pages.project_access boolean`, à côté de `link_access`) : visible par tout membre du projet d'origine, revérifié à chaque lecture (invités exclus). Au moment d'épingler :
 
 - depuis l'interface : si l'artefact n'est ni ouvert par lien ni ouvert au projet, la fenêtre d'épinglage propose « Ouvrir aux membres du projet » (propriétaire ou admin) ou avertit qu'il ne sera pas visible par tous ;
-- depuis un agent (`cockpit.update`) : même règle, l'outil ouvre au projet si c'est le sien (il le dit), et refuse sinon avec le message adapté.
+- depuis un agent (`board.update`) : même règle, l'outil ouvre au projet si c'est le sien (il le dit), et refuse sinon avec le message adapté.
 
 À l'affichage, une personne sans accès voit à la place du bloc « Artefact non partagé avec vous » et le nom du propriétaire. Les listes et filtres existants qui calculent la visibilité en SQL (`listForProject`, `listFavorites`, `viewRoute`) prennent le nouveau niveau en compte.
 
-### 5.4 Rafraîchissement dans le cockpit
+### 5.4 Rafraîchissement dans les tableaux de bord
 
-- Sources SQL et scripts : planifiées comme aujourd'hui (au nom du propriétaire, veille après 14 jours sans lecture : l'affichage dans un cockpit compte comme une lecture, `viewed_at` est écrit par la route `embed`).
-- Le cadre est rechargé quand `dataRefreshedAt` change (le cockpit sonde déjà toutes les 10 s : la requête de la page renvoie, pour chaque bloc artefact, `{ id, version, dataRefreshedAt, viewable }`), ou toutes les `poll_seconds` si le bloc le demande.
+- Sources SQL et scripts : planifiées comme aujourd'hui (au nom du propriétaire, veille après 14 jours sans lecture : l'affichage dans un tableau de bord compte comme une lecture, `viewed_at` est écrit par la route `embed`).
+- Le cadre est rechargé quand `dataRefreshedAt` change (les tableaux de bord sondent déjà toutes les 10 s : la requête de la page renvoie, pour chaque bloc artefact, `{ id, version, dataRefreshedAt, viewable }`), ou toutes les `poll_seconds` si le bloc le demande.
 - Les sources **vivantes** (§ 6) sont exécutées à la lecture.
 
 ---
 
 ## 6. Les données de Skipper comme source : `graphql`
 
-C'est la pièce qui rend les agents vraiment capables sur le cockpit. Un nouveau type de source d'artefact :
+C'est la pièce qui rend les agents vraiment capables sur les tableaux de bord. Un nouveau type de source d'artefact :
 
 ```json
 { "name": "cycle", "type": "graphql",
@@ -253,13 +253,13 @@ C'est la pièce qui rend les agents vraiment capables sur le cockpit. Un nouveau
 
 Règles :
 
-- **Lecture seule** : le document doit être une opération `query` (ni mutation ni subscription), une seule opération, profondeur et nombre de champs bornés (`cockpit/graphqlSource.ts` : analyse de l'AST, pas d'introspection, liste noire de champs coûteux), délai 10 s.
+- **Lecture seule** : le document doit être une opération `query` (ni mutation ni subscription), une seule opération, profondeur et nombre de champs bornés (`board/graphqlSource.ts` : analyse de l'AST, pas d'introspection, liste noire de champs coûteux), délai 10 s.
 - **Exécutée avec les droits de la personne qui regarde**, au moment de la lecture (`embed` et `/shared/<id>`), jamais par le planificateur : c'est une source **vivante**. Le résultat est mis en cache 15 s par (artefact, version, personne, variables) pour absorber le sondage. Un artefact qui n'a que des sources vivantes n'a pas de `refresh_minutes`.
 - Conséquence : la même page montre à chacun ce qu'il a le droit de voir (ses projets sur l'accueil, pas ceux des autres), et un agent ne peut pas exposer plus que ce que l'API donne déjà.
 - **Variables modèles** : `{{project.id}}`, `{{viewer.id}}`, `{{params.<clé>}}`, `{{now}}`, `{{now-7d}}` / `{{now-13w}}` ; résolues côté serveur à la lecture. C'est ce qui permet « un bloc, N épinglages » et « mes tâches » sans republier.
 - Dans la page : `Skipper.data.cycle` = le `data` de la réponse GraphQL ; erreurs dans `Skipper.meta.sources`.
-- Outil de mise au point : `pages.data` exécute la source pour la personne qui pilote la session ; un outil **`cockpit.query`** (libre, lecture seule, mêmes bornes) laisse l'agent essayer une requête avant de la déclarer, comme `vault.sql_query` pour SQL. La page « Données » de l'artefact montre la requête aux personnes autorisées, comme pour SQL.
-- Le schéma GraphQL est déjà documenté pour les agents dans le README (section API) ; le prompt des artefacts pointe vers `cockpit.schema` (introspection filtrée, renvoyée en SDL compact) pour qu'un agent trouve les champs sans deviner.
+- Outil de mise au point : `pages.data` exécute la source pour la personne qui pilote la session ; un outil **`board.query`** (libre, lecture seule, mêmes bornes) laisse l'agent essayer une requête avant de la déclarer, comme `vault.sql_query` pour SQL. La page « Données » de l'artefact montre la requête aux personnes autorisées, comme pour SQL.
+- Le schéma GraphQL est déjà documenté pour les agents dans le README (section API) ; le prompt des artefacts pointe vers `board.schema` (introspection filtrée, renvoyée en SDL compact) pour qu'un agent trouve les champs sans deviner.
 
 Le bloc natif `tile.metric` (§ 4) s'appuie sur la même mécanique : une tuile « un chiffre », définie par une source `graphql` ou `sql` et une expression simple (`rows[0].count`), sans écrire de HTML. C'est le bloc le moins cher à créer pour un agent, et il reste natif (thème, lien, seuil d'alerte).
 
@@ -278,14 +278,14 @@ Sur chaque endroit composable, un bouton **Personnaliser** (icône `bi-sliders`,
 - chaque région a une zone **« + Ajouter un bloc »** qui ouvre le **catalogue** : trois volets — *Blocs Skipper* (le catalogue natif, filtré par portée, « nouveau » signalé), *Artefacts* (ceux du projet et vos favoris, cartes avec aperçu, choix de la version), *Demander à un agent* (un champ texte et un bouton : ouvre une session, ou convoque le PM du projet, avec une consigne pré-remplie qui nomme la portée et ce qui est demandé ; voir § 8.3) ;
 - barre du bas : **Réinitialiser** (retour au défaut, avec confirmation), **Historique** (versions : auteur, date, note ; « Restaurer »), **Annuler**, **Enregistrer** (note facultative).
 
-Rien n'est enregistré avant « Enregistrer » : l'état d'édition est local. L'enregistrement passe par `updateCockpitLayout(scope, layout, note)`.
+Rien n'est enregistré avant « Enregistrer » : l'état d'édition est local. L'enregistrement passe par `updateBoardLayout(scope, layout, note)`.
 
 Mobile : le mode édition est une liste (région par région) avec monter / descendre / retirer / paramètres ; pas de glisser-déposer.
 
 ### 7.2 Épingler depuis la galerie et depuis un artefact
 
 - Menu « ⋯ » d'un artefact et menu d'une carte de la galerie : **Épingler dans…** → choix de la portée parmi celles où la personne peut écrire (Mon accueil, Tableau de bord du projet X, Pilotage des tâches de X, Fiche de l'agent Y, Page « … » de X), région, et titre. Même fenêtre que le volet *Artefacts* du catalogue.
-- Un artefact épinglé quelque part le montre dans ses détails (« Épinglé sur : Tableau de bord de Skipper »), et la suppression de l'artefact retire les blocs qui le référencent (le cockpit tolère de toute façon une référence morte : bloc « artefact supprimé », retiré au prochain enregistrement).
+- Un artefact épinglé quelque part le montre dans ses détails (« Épinglé sur : Tableau de bord de Skipper »), et la suppression de l'artefact retire les blocs qui le référencent (un tableau de bord tolère de toute façon une référence morte : bloc « artefact supprimé », retiré au prochain enregistrement).
 
 ### 7.3 Pages personnalisées et onglets d'un projet
 
@@ -300,9 +300,9 @@ Une page personnalisée peut être **un seul artefact en pleine page** (cas « R
 
 ## 8. Configurer depuis une session
 
-### 8.1 Serveur MCP `cockpit`
+### 8.1 Serveur MCP `board`
 
-Un serveur in-process (`backend/src/cockpit/mcp.ts`, convention `dev/outils-mcp-agents`), exposé à toute session Claude du projet (et aux chats de l'espace personnel pour l'accueil de la personne) :
+Un serveur in-process (`backend/src/board/mcp.ts`, convention `dev/outils-mcp-agents`), exposé à toute session Claude du projet (et aux chats de l'espace personnel pour l'accueil de la personne) :
 
 | Outil | Rôle | Autorisation |
 |---|---|---|
@@ -321,20 +321,20 @@ Les portées se désignent en clair : `home`, `project` (celui de la session), `
 
 Le chemin complet d'un agent qui ajoute un bloc fait maison :
 
-1. `cockpit.get` pour voir ce qui est déjà là et le catalogue (peut-être qu'un bloc natif paramétré suffit : `tasks.stages` avec `tags: ["infra"]` ne demande aucun HTML).
-2. Sinon, mettre au point la donnée : `cockpit.query` (données de Skipper) ou `vault.sql_query` (base du projet).
+1. `board.get` pour voir ce qui est déjà là et le catalogue (peut-être qu'un bloc natif paramétré suffit : `tasks.stages` avec `tags: ["infra"]` ne demande aucun HTML).
+2. Sinon, mettre au point la donnée : `board.query` (données de Skipper) ou `vault.sql_query` (base du projet).
 3. Écrire `bloc.html` (contrat § 5 : fluide, sans en-tête, `var(--cc-*)`, lit `Skipper.data` et `Skipper.context.params`, prévoit vide et erreur), le publier : `pages.publish { kind: "widget", sources: [...], refresh_minutes }`.
 4. Vérifier le rendu : `GET` de l'URL `embed` dans le navigateur headless aux deux thèmes (`?embed=1&theme=dark`), largeur d'une tuile et d'une colonne.
-5. `cockpit.update { scope: "project", ops: [{ op: "add", artifact: "<id>", region: "side", title: "…", params: {...} }] }`.
+5. `board.update { scope: "project", ops: [{ op: "add", artifact: "<id>", region: "side", title: "…", params: {...} }] }`.
 6. Dire à la personne ce qui a changé ; si c'est dans une portée partagée, un message dans `#général` est bienvenu (« j'ai ajouté le bloc Cycle time au tableau de bord »).
 
-Le prompt système des sessions reçoit un paragraphe « Cockpit » (à côté du paragraphe « Artefacts ») qui dit cela en moins de mots, et le modèle Product Manager (`agents/templates.ts`) une consigne : « Tu es responsable du tableau de bord du projet : propose-le, tiens-le à jour quand le projet change de phase, ne le modifie que sur demande ou avec accord ».
+Le prompt système des sessions reçoit un paragraphe « Tableaux de bord » (à côté du paragraphe « Artefacts ») qui dit cela en moins de mots, et le modèle Product Manager (`agents/templates.ts`) une consigne : « Tu es responsable du tableau de bord du projet : propose-le, tiens-le à jour quand le projet change de phase, ne le modifie que sur demande ou avec accord ».
 
 ### 8.3 La boucle interface → agent → interface
 
 Le volet *Demander à un agent* du catalogue (§ 7.1) construit une consigne du type :
 
-> Configure le tableau de bord du projet « Skipper » (portée `project:2f33…`). Demande : *« ajoute un bloc qui compare le débit des deux derniers sprints »*. Regarde d'abord `cockpit.get` ; préfère un bloc natif paramétré quand il existe ; sinon construis un bloc (`pages.publish`, kind widget) et épingle-le avec `cockpit.update`. Vérifie le rendu avant d'épingler.
+> Configure le tableau de bord du projet « Skipper » (portée `project:2f33…`). Demande : *« ajoute un bloc qui compare le débit des deux derniers sprints »*. Regarde d'abord `board.get` ; préfère un bloc natif paramétré quand il existe ; sinon construis un bloc (`pages.publish`, kind widget) et épingle-le avec `board.update`. Vérifie le rendu avant d'épingler.
 
 et l'envoie soit au Product Manager du projet s'il y en a un (`agents.summon`, la session s'ouvre dans l'onglet), soit à une nouvelle session de la personne. La page sort du mode édition ; quand l'agent enregistre, le sondage de la page récupère le nouvel agencement (la requête de la page renvoie `layout.version`) et un bandeau « Tableau de bord mis à jour par Chris » le signale, avec « Voir les changements » (diff des blocs : ajoutés, retirés, modifiés) et « Restaurer la version précédente ».
 
@@ -345,7 +345,7 @@ Dans l'autre sens, une personne qui règle un bloc artefact (titre, paramètres)
 ## 9. Sécurité, droits, performance
 
 - **Bac à sable inchangé** pour les blocs artefacts : CSP `sandbox` sans `allow-same-origin`, pas de cookie, pas d'API ; les seules actions vers l'hôte passent par `postMessage`, origine et forme vérifiées, liste blanche de trois actions exécutées par l'interface (navigation interne, ouverture de la modale de session pré-remplie, convocation). Aucune action silencieuse : la modale s'affiche, la personne confirme.
-- **Sources `graphql`** : requête seule, bornée, exécutée dans le contexte GraphQL de la personne qui regarde (`requireUser`, mêmes résolveurs, mêmes chargeurs groupés) ; un invité n'a pas accès au mode `embed` hors des pages où il a été ajouté (liste blanche `GUEST_ROOT_FIELDS` inchangée : `cockpit*` n'y figure pas).
+- **Sources `graphql`** : requête seule, bornée, exécutée dans le contexte GraphQL de la personne qui regarde (`requireUser`, mêmes résolveurs, mêmes chargeurs groupés) ; un invité n'a pas accès au mode `embed` hors des pages où il a été ajouté (liste blanche `GUEST_ROOT_FIELDS` inchangée : `board*` n'y figure pas).
 - **Agencement partagé** : écriture réservée aux administrateurs et membres (pas lecteur) ; pour un agent, demande d'autorisation à la personne qui pilote (mémorisable), comme pour les écritures sensibles. Audit de chaque version avec l'auteur et la session.
 - **Épinglage** : ne confère aucun droit ; l'accès à chaque bloc artefact est recalculé à la lecture (`viewRoute`), et `Skipper.context` ne contient que l'identité de la personne qui regarde et le projet, jamais de secret.
 - **Charge** : un agencement = une ligne jsonb lue avec la requête de la page (chargeur groupé) ; blocs natifs sans requête supplémentaire en v1 ; blocs artefacts bornés à 12 et rechargés seulement quand leurs données changent ; sources vivantes mises en cache 15 s ; journal des opérations lentes existant pour mesurer (`dev/fluidite`).
@@ -360,9 +360,9 @@ Six lots indépendamment livrables, chacun utile seul. Les deux premiers suffise
 
 | Lot | Contenu | Dépend de |
 |---|---|---|
-| **1. Socle : agencements et blocs natifs** | Tables, `cockpitService` (résolution, validation, versions, audit), catalogue serveur + registre client, défauts égaux à l'existant, `DashboardPage` et `ProjectDetailPage` rendus depuis l'agencement, mode « Personnaliser » (ordre, région, retirer, ajouter un bloc natif, réinitialiser, historique), MCP `cockpit` (`get`, `update`, `reset`, `history`, `restore`), prompt. Mock démo. Instruction `dev/cockpit`. | — |
+| **1. Socle : agencements et blocs natifs** | Tables, `boardService` (résolution, validation, versions, audit), catalogue serveur + registre client, défauts égaux à l'existant, `DashboardPage` et `ProjectDetailPage` rendus depuis l'agencement, mode « Personnaliser » (ordre, région, retirer, ajouter un bloc natif, réinitialiser, historique), MCP `board` (`get`, `update`, `reset`, `history`, `restore`), prompt. Mock démo. Instruction `dev/board`. | — |
 | **2. Blocs artefacts** | Mode `embed`, `widget-client.js` (hauteur, contexte, thème, actions vers l'hôte), type `widget`, visibilité « membres du projet », volet *Artefacts* du catalogue, « Épingler dans… », rechargement sur rafraîchissement, blocs `tile.metric` et `text`. | 1 |
-| **3. Sources vivantes `graphql`** | Type de source, analyse et bornes, exécution au nom de la personne qui regarde, variables modèles, cache, `cockpit.query` et `cockpit.schema`, panneau Données, tests. | 2 |
+| **3. Sources vivantes `graphql`** | Type de source, analyse et bornes, exécution au nom de la personne qui regarde, variables modèles, cache, `board.query` et `board.schema`, panneau Données, tests. | 2 |
 | **4. Paramètres des blocs natifs et nouvelles portées** | Schémas de paramètres et formulaires générés, filtres (étiquettes, semaines, canal), vue pilotage composable (`project:<id>:tasks`), fiche d'agent composable (`agent:<id>`, blocs `agent.*`), défaut de l'accueil par la cellule. | 1 |
 | **5. Pages personnalisées et onglets** | `project_pages`, `projects.tabs`, Réglages › Onglets et pages, onglet dynamique dans `ProjectHeader`, route `/p/<slug>`, outils `page_*` et `tabs`, export/import. | 1 (2 pour la page « un artefact en pleine page ») |
 | **6. La boucle** | Volet *Demander à un agent*, consigne pré-remplie, bandeau « mis à jour par … » avec diff et restauration, consigne du Product Manager, « Voir les changements » dans l'historique. | 1 |
@@ -373,7 +373,7 @@ Estimation grossière : lots 1 et 2 sont les plus gros (chacun de l'ordre d'une 
 
 ## 11. Questions ouvertes (à trancher avec Stan)
 
-1. **Surcharge personnelle d'un tableau de bord partagé** : faut-il qu'une personne puisse masquer ou réordonner pour elle seule le tableau de bord du projet, sans toucher à celui de l'équipe ? Proposition : pas en v1 (deux niveaux d'agencement compliquent l'édition et le « Réinitialiser ») ; on y vient si le besoin se confirme, par un `cockpit_layouts` avec `user_id` sur la même portée, fusionné en lecture (masqués et ordre seulement).
+1. **Surcharge personnelle d'un tableau de bord partagé** : faut-il qu'une personne puisse masquer ou réordonner pour elle seule le tableau de bord du projet, sans toucher à celui de l'équipe ? Proposition : pas en v1 (deux niveaux d'agencement compliquent l'édition et le « Réinitialiser ») ; on y vient si le besoin se confirme, par un `board_layouts` avec `user_id` sur la même portée, fusionné en lecture (masqués et ordre seulement).
 2. **Qui, parmi les membres, peut modifier le tableau de bord partagé** : membres et administrateurs (proposé), ou administrateurs seulement ? Le fil des versions et la restauration rendent le choix large peu risqué.
 3. **Autorisation des agents sur les portées partagées** : demande à l'humain mémorisable (proposé), ou libre pour un agent dont la fiche porte un rôle « responsable du tableau de bord » ? Peut être une action de la fiche d'agent (comme `release`).
 4. **Visibilité « membres du projet » des artefacts** : nouveau niveau proposé ici ; on pourrait aussi exiger un partage explicite. Le niveau projet semble de toute façon manquer aux artefacts (demandé implicitement par l'onglet Artefacts du projet, qui ne montre aujourd'hui que ce qui est ouvert par lien ou partagé nominativement).
@@ -385,4 +385,4 @@ Estimation grossière : lots 1 et 2 sont les plus gros (chacun de l'ordre d'une 
 
 ## 12. Ce que ça change pour les agents, en une phrase
 
-Aujourd'hui un agent *produit* des tableaux de bord à côté de Skipper ; demain il *compose le cockpit* : il choisit les blocs natifs, les paramètre, construit ceux qui manquent sur les données de Skipper ou du projet, et les met là où l'équipe regarde, sous le contrôle (autorisation, versions, restauration) de la personne qui pilote.
+Aujourd'hui un agent *produit* des tableaux de bord à côté de Skipper ; demain il *compose les tableaux de bord* : il choisit les blocs natifs, les paramètre, construit ceux qui manquent sur les données de Skipper ou du projet, et les met là où l'équipe regarde, sous le contrôle (autorisation, versions, restauration) de la personne qui pilote.

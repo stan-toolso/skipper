@@ -43,7 +43,7 @@ import { isAllowedOrigin } from './origin.js';
 import { pool } from './db/pool.js';
 import { runMigrations } from './db/migrate.js';
 import { executableSchema } from './graphql/executable.js';
-import { setExecutableSchema } from './cockpit/schemaRegistry.js';
+import { setExecutableSchema } from './board/schemaRegistry.js';
 import { projectService } from './projects/service.js';
 import { runner } from './runners/index.js';
 import { scheduleService } from './schedules/service.js';
@@ -231,7 +231,7 @@ async function main() {
   // Origines autorisées à appeler l'API avec le cookie de session : voir origin.ts (aussi appliqué aux WebSockets).
   const appOrigin = new URL(config.appUrl).origin;
 
-  // Le schéma sert aussi aux sources graphql vivantes des artefacts (cockpit/liveSources.ts) : déposé dans le registre.
+  // Le schéma sert aussi aux sources graphql vivantes des artefacts (board/liveSources.ts) : déposé dans le registre.
   const schema = executableSchema();
   setExecutableSchema(schema);
   const yoga = createYoga({

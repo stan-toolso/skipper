@@ -1,8 +1,8 @@
 import { gql } from '@apollo/client';
-import type { Layout, ScopeKind, WidgetDef } from '../cockpit/types';
+import type { Layout, ScopeKind, WidgetDef } from '../board/types';
 
 /** Un artefact épinglé, tel que la personne connectée le voit. */
-export interface CockpitArtifactInfo {
+export interface BoardArtifactInfo {
   id: string;
   viewable: boolean;
   title: string | null;
@@ -32,7 +32,7 @@ export interface PinnablePage {
   viewerAccess: { admin: boolean };
 }
 
-export interface CockpitLayoutData {
+export interface BoardLayoutData {
   scope: string;
   kind: ScopeKind;
   projectId: string | null;
@@ -43,11 +43,11 @@ export interface CockpitLayoutData {
   updatedAt: string | null;
   updatedBy: { id: string; name: string } | null;
   catalog: WidgetDef[];
-  artifacts: CockpitArtifactInfo[];
+  artifacts: BoardArtifactInfo[];
   warnings: string[];
 }
 
-export interface CockpitLayoutVersion {
+export interface BoardLayoutVersion {
   version: number;
   layout: Layout;
   reset: boolean;
@@ -57,8 +57,8 @@ export interface CockpitLayoutVersion {
   createdAt: string;
 }
 
-export const COCKPIT_LAYOUT_FIELDS = gql`
-  fragment CockpitLayoutFields on CockpitLayout {
+export const BOARD_LAYOUT_FIELDS = gql`
+  fragment BoardLayoutFields on BoardLayout {
     scope
     kind
     projectId
@@ -114,18 +114,18 @@ export const COCKPIT_LAYOUT_FIELDS = gql`
   }
 `;
 
-export const COCKPIT_LAYOUT = gql`
-  ${COCKPIT_LAYOUT_FIELDS}
-  query CockpitLayout($scope: String!) {
-    cockpitLayout(scope: $scope) {
-      ...CockpitLayoutFields
+export const BOARD_LAYOUT = gql`
+  ${BOARD_LAYOUT_FIELDS}
+  query BoardLayout($scope: String!) {
+    boardLayout(scope: $scope) {
+      ...BoardLayoutFields
     }
   }
 `;
 
-export const COCKPIT_LAYOUT_HISTORY = gql`
-  query CockpitLayoutHistory($scope: String!) {
-    cockpitLayoutHistory(scope: $scope) {
+export const BOARD_LAYOUT_HISTORY = gql`
+  query BoardLayoutHistory($scope: String!) {
+    boardLayoutHistory(scope: $scope) {
       version
       layout
       reset
@@ -140,45 +140,45 @@ export const COCKPIT_LAYOUT_HISTORY = gql`
   }
 `;
 
-export const UPDATE_COCKPIT_LAYOUT = gql`
-  ${COCKPIT_LAYOUT_FIELDS}
-  mutation UpdateCockpitLayout($scope: String!, $layout: JSON!, $note: String) {
-    updateCockpitLayout(scope: $scope, layout: $layout, note: $note) {
-      ...CockpitLayoutFields
+export const UPDATE_BOARD_LAYOUT = gql`
+  ${BOARD_LAYOUT_FIELDS}
+  mutation UpdateBoardLayout($scope: String!, $layout: JSON!, $note: String) {
+    updateBoardLayout(scope: $scope, layout: $layout, note: $note) {
+      ...BoardLayoutFields
     }
   }
 `;
 
-export const RESET_COCKPIT_LAYOUT = gql`
-  ${COCKPIT_LAYOUT_FIELDS}
-  mutation ResetCockpitLayout($scope: String!) {
-    resetCockpitLayout(scope: $scope) {
-      ...CockpitLayoutFields
+export const RESET_BOARD_LAYOUT = gql`
+  ${BOARD_LAYOUT_FIELDS}
+  mutation ResetBoardLayout($scope: String!) {
+    resetBoardLayout(scope: $scope) {
+      ...BoardLayoutFields
     }
   }
 `;
 
-export const RESTORE_COCKPIT_LAYOUT = gql`
-  ${COCKPIT_LAYOUT_FIELDS}
-  mutation RestoreCockpitLayout($scope: String!, $version: Int!) {
-    restoreCockpitLayout(scope: $scope, version: $version) {
-      ...CockpitLayoutFields
+export const RESTORE_BOARD_LAYOUT = gql`
+  ${BOARD_LAYOUT_FIELDS}
+  mutation RestoreBoardLayout($scope: String!, $version: Int!) {
+    restoreBoardLayout(scope: $scope, version: $version) {
+      ...BoardLayoutFields
     }
   }
 `;
 
-export const PIN_ARTIFACT_TO_COCKPIT = gql`
-  ${COCKPIT_LAYOUT_FIELDS}
-  mutation PinArtifactToCockpit($scope: String!, $artifactId: ID!, $region: String, $title: String) {
-    pinArtifactToCockpit(scope: $scope, artifactId: $artifactId, region: $region, title: $title) {
-      ...CockpitLayoutFields
+export const PIN_ARTIFACT_TO_BOARD = gql`
+  ${BOARD_LAYOUT_FIELDS}
+  mutation PinArtifactToBoard($scope: String!, $artifactId: ID!, $region: String, $title: String) {
+    pinArtifactToBoard(scope: $scope, artifactId: $artifactId, region: $region, title: $title) {
+      ...BoardLayoutFields
     }
   }
 `;
 
 /** Artefacts épinglables : ceux du projet (visibles par la personne), ou les siens et ses favoris sur l'accueil. */
-export const COCKPIT_PINNABLE_PAGES = gql`
-  query CockpitPinnablePages($projectId: ID) {
+export const BOARD_PINNABLE_PAGES = gql`
+  query BoardPinnablePages($projectId: ID) {
     sharedPages(projectId: $projectId) {
       id
       title

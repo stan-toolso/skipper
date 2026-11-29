@@ -1,7 +1,7 @@
 import type { Block, Layout, Region, Scope } from './types.js';
 
 /**
- * Agencements par défaut : ceux du cockpit tel qu'il était avant d'être composable. Tant que personne n'enregistre
+ * Agencements par défaut : ceux des tableaux de bord tels qu'ils étaient avant d'être composables. Tant que personne n'enregistre
  * rien, chaque page est identique à avant ; « Réinitialiser » y revient. Les identifiants sont stables (`d-<clé>`)
  * pour que l'historique et les opérations d'un agent puissent les désigner.
  */

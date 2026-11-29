@@ -1,4 +1,4 @@
-import type { ProjectPageInfo, ProjectTabsSetting } from '../graphql/cockpit';
+import type { ProjectPageInfo, ProjectTabsSetting } from '../graphql/board';
 
 export interface ProjectTabDef {
   key: string;

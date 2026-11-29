@@ -9,7 +9,7 @@ import { checkGraphqlQuery, GRAPHQL_LIMITS, resolveVariables, type GraphqlSource
  * Sources `graphql` **vivantes** : exécutées à la lecture de la page, avec les droits de la personne qui regarde (même
  * schéma, mêmes résolveurs et même contexte que l'API), jamais par le planificateur ni au nom du propriétaire. Chacun
  * voit donc ce qu'il a le droit de voir, et un agent ne peut rien exposer de plus que l'API. Résultat mis en cache
- * quelques secondes par (page, version, personne, variables résolues) pour absorber le sondage du cockpit.
+ * quelques secondes par (page, version, personne, variables résolues) pour absorber le sondage des tableaux de bord.
  */
 export interface LiveResult {
   data: unknown;

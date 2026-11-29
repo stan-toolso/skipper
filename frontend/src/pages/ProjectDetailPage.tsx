@@ -10,9 +10,9 @@ import { useDialogs } from '../components/Dialogs';
 import { ProjectPageLoading } from '../components/PageLoading';
 import ProjectHeader from '../components/ProjectHeader';
 import TaskModal from '../components/TaskModal';
-import CockpitBoard, { CustomizeButton } from '../cockpit/CockpitBoard';
-import type { CockpitContext } from '../cockpit/registry';
-import { useCockpit } from '../cockpit/useCockpit';
+import BoardView, { CustomizeButton } from '../board/BoardView';
+import type { BoardContext } from '../board/registry';
+import { useBoard } from '../board/useBoard';
 import { RUN_AGENT_ACTION, SUMMON_AGENT } from '../graphql/agents';
 import { PROJECT_DASHBOARD, type ProjectDashboard, type ProjectTeamMember } from '../graphql/dashboard';
 import type { Project, Task } from '../graphql/operations';
@@ -33,7 +33,7 @@ interface Data {
  * Tableau de bord d'un projet (onglet par défaut) : ce qui attend une réponse, le canal général pour parler à l'équipe,
  * qui fait quoi, le flux des tâches par étiquette d'état, le débit, la consommation, les prochaines échéances et
  * l'activité récente. Une seule requête, rafraîchie toutes les 10 s ; le canal se rafraîchit de lui-même. Les blocs et
- * leur ordre sont l'agencement `project:<id>` partagé par l'équipe (cockpit configurable : « Personnaliser »).
+ * leur ordre sont l'agencement `project:<id>` partagé par l'équipe (tableaux de bord configurables : « Personnaliser »).
  */
 export default function ProjectDetailPage() {
   const { id = '' } = useParams();
@@ -45,14 +45,14 @@ export default function ProjectDetailPage() {
   const d = data?.projectDashboard ?? null;
   useTabTitle(project?.name);
   useGitTarget(project?.gitUrl ? { projectId: project.id, worksessionId: null, label: project.name } : null);
-  const cockpit = useCockpit(project ? `project:${project.id}` : null);
+  const board = useBoard(project ? `project:${project.id}` : null);
 
   if (loading && !data) return <ProjectPageLoading id={id} />;
   if (isGoneError(error) || (!error && !project)) return <GoneNotice what="Ce projet" />;
   if (error && !data) return <Alert variant="danger">Erreur : {error.message}</Alert>;
   if (!project || !d) return <Alert variant="warning">Projet introuvable.</Alert>;
   const canWrite = project.myRole === 'ADMIN' || project.myRole === 'MEMBER';
-  const ctx: CockpitContext = { kind: 'project', viewer: user, showCostTile, home: null, project: { project, d, canWrite }, refetch: REFETCH };
+  const ctx: BoardContext = { kind: 'project', viewer: user, showCostTile, home: null, project: { project, d, canWrite }, refetch: REFETCH };
 
   return (
     <>
@@ -63,7 +63,7 @@ export default function ProjectDetailPage() {
           canWrite ? (
             <>
               <ReleaseButton team={d.team} tasks={d.tasks} />
-              <CustomizeButton cockpit={cockpit} />
+              <CustomizeButton board={board} />
               <Button size="sm" variant="outline-primary" onClick={() => setNewTask(true)}>
                 <i className="bi bi-plus-lg me-1" /> Nouvelle tâche
               </Button>
@@ -74,7 +74,7 @@ export default function ProjectDetailPage() {
       {newTask && <TaskModal task={null} projectId={project.id} onClose={() => setNewTask(false)} />}
       {error && <Alert variant="warning" className="py-2 small">Dernier rafraîchissement en échec : {error.message}</Alert>}
 
-      {cockpit.layout ? <CockpitBoard cockpit={cockpit} ctx={ctx} scopeLabel={project.isPersonal ? 'votre espace' : 'le tableau de bord du projet'} /> : cockpit.error ? <Alert variant="danger" className="py-2 small">Agencement indisponible : {cockpit.error}</Alert> : <div className="text-secondary small"><Spinner animation="border" size="sm" /> Agencement…</div>}
+      {board.layout ? <BoardView board={board} ctx={ctx} scopeLabel={project.isPersonal ? 'votre espace' : 'le tableau de bord du projet'} /> : board.error ? <Alert variant="danger" className="py-2 small">Agencement indisponible : {board.error}</Alert> : <div className="text-secondary small"><Spinner animation="border" size="sm" /> Agencement…</div>}
     </>
   );
 }

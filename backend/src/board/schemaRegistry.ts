@@ -3,7 +3,7 @@ import { AppError } from '../errors.js';
 
 /**
  * Le schéma exécutable de Skipper, déposé ici au démarrage (index.ts) pour les sources `graphql` vivantes et l'outil
- * `cockpit.schema`, sans que ces modules importent les résolveurs (qui importent les sessions, qui importent les
+ * `board.schema`, sans que ces modules importent les résolveurs (qui importent les sessions, qui importent les
  * serveurs MCP… : un cycle, et node-pty dans les tests).
  */
 let schema: GraphQLSchema | null = null;

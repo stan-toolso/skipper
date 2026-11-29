@@ -19,7 +19,7 @@ describe('catalogue', () => {
     }
   });
 
-  it('le catalogue renseigne tous les champs non nuls du schéma GraphQL (CockpitWidget)', () => {
+  it('le catalogue renseigne tous les champs non nuls du schéma GraphQL (BoardWidget)', () => {
     for (const kind of SCOPE_KINDS)
       for (const w of catalogFor(kind)) {
         expect(typeof w.singleton, `${kind} ${w.key}`).toBe('boolean');
