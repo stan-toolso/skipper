@@ -14,6 +14,7 @@ import type { TrackedPullRequest } from '../pullRequests/types.js';
 import { reviewOf } from '../reviews/types.js';
 import { traceSessionEvent } from '../sessions/events.js';
 import { sessionRepository } from '../sessions/repository.js';
+import { systemAuthor } from '../sessions/instructionAuthor.js';
 import { sessionService } from '../sessions/service.js';
 import { taskService } from '../tasks/service.js';
 import * as ssh from '../vault/ssh.js';
@@ -144,6 +145,16 @@ export function normalizeDeployConfig(input: DeployConfigInput): DeployConfigInp
 export function renderRollbackCommand(command: string, vars: { previousSha: string; sha: string; branch: string }): string {
   if (!/^[0-9a-f]{7,40}$/i.test(vars.previousSha)) throw new AppError(`Commit invalide : ${vars.previousSha}`);
   return renderDeployCommand(command.replaceAll('{previous_sha}', vars.previousSha), { sha: vars.sha, branch: vars.branch });
+}
+
+/** L'instruction envoyée à la session du dossier après une fusion automatique : la suite lui revient. */
+export function autoMergedPrompt(prNumber: number, auto: AutoDelivery, deployAfter: boolean): string {
+  return [
+    `[Fusion automatique] Skipper a fusionné ta pull request #${prNumber} (politique de livraison du projet : ${auto.checkSummary ?? 'CI verte'}, relecture par un agent favorable${auto.riskLevel != null ? `, niveau de risque ${auto.riskLevel}` : ''}). La tâche n'est pas passée à « terminée » : la suite te revient.`,
+    deployAfter
+      ? "La mise en production est lancée par Skipper (déploiement configuré du projet, avec sa vérification) : ne relance pas toi-même le déploiement ; suis son résultat dans l'onglet Livraisons (`tasks.ci_status` ne le montre pas), puis vérifie le critère de réussite de la tâche en production et mets-la à jour selon les consignes du projet."
+      : "Poursuis selon les consignes du projet : mise en production si elles te la confient (la PR est déjà fusionnée : ne la refusionne pas), puis vérification du critère de réussite et statut de la tâche.",
+  ].join('\n\n');
 }
 
 /** Une commande SSH sur un élément du coffre (connexion, clé d'hôte retenue, fermeture). */
@@ -317,12 +328,12 @@ export const deliveryService = {
     } else {
       await auditService.record({ projectId, actor: { userId: input.userId }, action: 'delivery.merge', targetType: 'delivery', targetId: d.id, targetLabel: status.branch, details: { sessionId, taskId, deploy: Boolean(input.deploy) } }).catch(() => undefined);
     }
-    track(`livraison ${d.id}`, () => this.runMerge(d, Boolean(input.deploy)));
+    track(`livraison ${d.id}`, () => this.runMerge(d, Boolean(input.deploy), { auto: input.auto }));
     return d;
   },
 
   /** Déroulé d'une livraison « merge » (arrière-plan). */
-  async runMerge(d: Delivery, deployAfter: boolean): Promise<void> {
+  async runMerge(d: Delivery, deployAfter: boolean, opts: { auto?: AutoDelivery } = {}): Promise<void> {
     const userId = d.requestedById!;
     const ref: WorkspaceRef = { projectId: d.projectId, worksessionId: d.worksessionId };
     const fail = async (message: string) => {
@@ -400,7 +411,9 @@ export const deliveryService = {
         // 5. Fusion, avec le compte de la personne qui a cliqué.
         if (!(await stillActive(d.id))) return;
         try {
-          const result = await pullRequestService.merge(d.projectId, userId, pr.number, 'MERGE', { deleteRemoteBranch: true, completeTasks: true });
+          // Fusion automatique : la tâche n'est pas terminée d'office (mise en production et vérification suivent,
+          // selon les consignes du projet) ; la session du dossier est prévenue plus bas.
+          const result = await pullRequestService.merge(d.projectId, userId, pr.number, 'MERGE', { deleteRemoteBranch: true, completeTasks: !opts.auto });
           await trackedPullRequestService.markMerged(d.projectId, result.pullRequest, result.sha, { type: 'human', userId });
           for (const w of result.warnings) await step(d, w, 'warn');
           await step(d, `pull request #${pr.number} fusionnée${result.sha ? ` (${result.sha.slice(0, 7)})` : ''}`, 'success');
@@ -413,6 +426,12 @@ export const deliveryService = {
             continue;
           }
           return fail(`fusion refusée : ${message}`);
+        }
+        if (opts.auto && d.sessionId) {
+          const number = pr?.number ?? opts.auto.prNumber ?? 0;
+          await sessionService
+            .sendMessage(d.sessionId, autoMergedPrompt(number, opts.auto, deployAfter), null, { author: systemAuthor('Skipper (politique de livraison)'), unarchive: true })
+            .catch((err) => log.warn(`[deliveries] fusion automatique de la PR #${number} : session ${d.sessionId} non prévenue`, err));
         }
         if (deployAfter) {
           const config = await deliveryRepository.getConfig(d.projectId);
