@@ -1459,3 +1459,15 @@ a.task-mention:hover { background: rgba(var(--cc-accent-rgb), 0.24); color: var(
 /* Ligne courante dans une carte : la carte active a déjà le fond « elevated », la ligne prend la teinte de l'accent
    pour se voir (sinon une ligne survolée paraissait plus sélectionnée qu'elle). */
 .wb-ws .wb-ws-rows .wb-row.active { background: var(--cc-accent-soft); box-shadow: inset 0 0 0 1px rgba(var(--cc-accent-rgb), 0.35); font-weight: 500; }
+
+/* Relectures rangées sous la session de leur dossier (Sidebar.tsx, ReviewRows) : icône colorée d'après le verdict. */
+.wb-review-icon { font-size: 11px; color: var(--cc-dim); flex: none; }
+.wb-review-icon.approved { color: var(--cc-green); }
+.wb-review-icon.changes { color: var(--cc-yellow); }
+.wb-review-icon.blocking, .wb-review-icon.failed { color: var(--cc-red); }
+.wb-review-icon.running { color: var(--cc-accent); }
+.wb-review-state { font-size: 11px; }
+.wb-review-state.approved { color: var(--cc-green); }
+.wb-review-state.changes { color: var(--cc-yellow); }
+.wb-review-state.blocking, .wb-review-state.failed { color: var(--cc-red); }
+.wb-meta-review { display: inline-flex; align-items: center; gap: 3px; }

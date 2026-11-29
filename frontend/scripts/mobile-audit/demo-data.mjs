@@ -309,6 +309,13 @@ const S = {
   chat2: session('c-compte-rendu', P.perso, 'Résumé du comité de pilotage', { kind: 'CHAT', age: 60 * 26, updated: 60 * 25, cost: 0.05 }),
   chat3: session('c-mail-client', P.perso, 'Réponse à un client mécontent', { kind: 'CHAT', age: 60 * 50, updated: 60 * 49, cost: 0.03 }),
 };
+// Relectures de la branche « formulaire de contact » (« Faire relire par un agent », politique de livraison) : elles
+// tournent dans le dossier de la session et la sidebar les range sous elle, sans carte à part.
+for (const [id, verdict, age, status] of [['s-relecture-contact-2', null, 6, 'RUNNING'], ['s-relecture-contact-1', 'changes', 40, 'COMPLETED']]) {
+  const r = session(id, P.site, 'Relecture PR #42', { owner: U.me, status, activity: status === 'RUNNING' ? 'BUSY' : null, age, updated: age - 2, cost: 0.31, model: 'claude-opus-5-5' });
+  r.worksession = S.contact.worksession;
+  r.review = { __typename: 'SessionReview', branch: S.contact.worksession.branch, baseBranch: 'origin/main', commits: 3, pullRequest: null, task: null, reportedAt: verdict ? ago(age - 2) : null, verdict, auto: age < 10, report: verdict ? '⚠️ À corriger avant fusion\n\n- Le champ téléphone accepte des lettres.' : null, error: null, githubCommentUrl: null, githubError: null };
+}
 // Planifications : objets du projet ; chaque exécution lance sa propre session (rangées sous la planification dans la sidebar).
 const schedule = (id, p, name, owner, over = {}) => ({
   __typename: 'SessionSchedule', id, name, customName: name, project: p, owner, agent: null, requestedBy: null, provider: 'claude',

@@ -188,6 +188,19 @@ export default function WorkspaceTabs() {
           );
           }),
         )}
+        {/* Relecture de la branche : un onglet seulement quand c'est la page courante (elle est rangée sous la session dans la sidebar). */}
+        {ws.reviews
+          .filter((r) => location.pathname === `/sessions/${r.id}`)
+          .map((r) =>
+            link(`/sessions/${r.id}`, true, `${r.name} · relecture de la branche`, (
+              <>
+                <span className="wb-tree">└</span>
+                <span className={`wb-dot ${sessionDotClass(r)}`} />
+                <i className="bi bi-eye wb-robot" aria-label="Relecture" />
+                <span className="wb-ws-label">{r.name}</span>
+              </>
+            )),
+          )}
         {!ws.primary &&
           link(files, filesActive, `Fichiers · ${ws.name}${ws.branch ? ` · branche ${ws.branch}` : ''}`, (
             <>

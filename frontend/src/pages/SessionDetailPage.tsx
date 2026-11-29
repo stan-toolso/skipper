@@ -194,7 +194,7 @@ export default function SessionDetailPage() {
   // il ne surgit pas (en rétrécissant la colonne centrale) une fois la page chargée. Les chats, sans panneau, ne sont
   // pas dans cet index.
   const { workspaces } = useTabs();
-  const knownWs = useMemo(() => (session ? null : workspaces.all().find((w) => w.sessions.some((s) => s.id === id)) ?? null), [session, workspaces, id]);
+  const knownWs = useMemo(() => (session ? null : workspaces.all().find((w) => [...w.sessions, ...w.reviews].some((s) => s.id === id)) ?? null), [session, workspaces, id]);
   useGitTarget(
     session && !chat
       ? {

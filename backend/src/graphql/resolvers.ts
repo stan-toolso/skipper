@@ -662,6 +662,8 @@ export const resolvers = {
   },
 
   SessionReview: {
+    auto: (r: SessionReview) => Boolean(r.auto),
+    verdict: (r: SessionReview) => r.verdict ?? null,
     pullRequest: (r: SessionReview) => (r.pullRequestId ? trackedPullRequestService.get(r.pullRequestId).catch(() => null) : null),
     task: async (r: SessionReview, _: unknown, ctx: Ctx) => (r.taskId ? (await loadersOf(ctx).task(r.taskId)) ?? null : null),
   },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WorkspaceIndex, attachedElsewhere, cliSubagentsLabel, ownerGroups, runLabel, scheduleGroups, sessionGroups, sessionTree, subagentsSummary, waitingCommandsHint } from './workspaces';
+import { WorkspaceIndex, attachedElsewhere, reviewHosts, reviewState, cliSubagentsLabel, ownerGroups, runLabel, scheduleGroups, sessionGroups, sessionTree, subagentsSummary, waitingCommandsHint } from './workspaces';
 
 const s = (id: string, parent: string | null = null) => ({ id, name: `Session ${id}`, parentSession: parent ? { id: parent } : null });
 
@@ -158,6 +158,39 @@ describe('WorkspaceIndex', () => {
     const index = new WorkspaceIndex([project([session('a', { id: 'w1', branch: 'x' }), session('b', { id: 'w1', branch: 'x' })], [{ id: 't1', name: 'T1', status: 'RUNNING', worksession: { id: 'w1' } }])]);
     expect(index.get('/sessions/a')!.terminals.map((t) => t.id)).toEqual(['t1']);
     expect(index.get('/sessions/b')!.terminals).toEqual([]);
+  });
+
+  it('range les relectures sous la session de leur dossier, sans carte à part, et les ouvre dans son onglet', () => {
+    const review = (id: string, ws: { id: string; branch: string }, verdict: string | null = null) => ({ ...session(id, ws), review: { reportedAt: verdict ? '2026-11-29T10:00:00Z' : null, verdict, error: null } });
+    // Ordre de la requête : la plus récente d'abord ; une relecture listée avant sa session compte aussi.
+    const index = new WorkspaceIndex([project([review('r2', { id: 'w1', branch: 'feat/a' }), session('a', { id: 'w1', branch: 'feat/a' }), review('r1', { id: 'w1', branch: 'feat/a' }, 'approved'), review('seule', { id: 'w9', branch: 'pr-autre' })])]);
+    expect(index.ofProject('p').map((ws) => ws.key)).toEqual(['/projects/p/files', '/sessions/a', '/sessions/seule']);
+    expect(index.get('/sessions/a')!.reviews.map((s) => s.id)).toEqual(['r2', 'r1']);
+    expect(index.keyOf('/sessions/r1')).toBe('/sessions/a');
+    // Relecture seule dans son dossier (PR ouverte par quelqu'un d'autre) : elle garde sa carte.
+    expect(index.get('/sessions/seule')!.reviews).toEqual([]);
+    expect(index.keyOf('/sessions/seule')).toBe('/sessions/seule');
+  });
+});
+
+describe('reviewHosts / reviewState', () => {
+  const ws = { id: 'w1' };
+  it('associe une relecture à la première session ordinaire de son dossier', () => {
+    const hosts = reviewHosts([
+      { id: 'r', worksession: ws, review: { reportedAt: null, verdict: null, error: null } },
+      { id: 'a', worksession: ws, review: null },
+      { id: 'b', worksession: ws, review: null },
+      { id: 'x', worksession: { id: 'w2' }, review: { reportedAt: null, verdict: null, error: null } },
+    ]);
+    expect([...hosts]).toEqual([['r', 'a']]);
+  });
+  it('dit l’état d’une relecture d’après son verdict', () => {
+    const st = (review: { reportedAt: string | null; verdict: string | null; error: string | null }, status: 'RUNNING' | 'COMPLETED' = 'COMPLETED') => reviewState({ status, activity: null, review }).cls;
+    expect(st({ reportedAt: null, verdict: null, error: null }, 'RUNNING')).toBe('running');
+    expect(st({ reportedAt: 'x', verdict: 'approved', error: null })).toBe('approved');
+    expect(st({ reportedAt: 'x', verdict: 'changes', error: null })).toBe('changes');
+    expect(st({ reportedAt: 'x', verdict: 'blocking', error: null })).toBe('blocking');
+    expect(st({ reportedAt: 'x', verdict: null, error: 'vide' })).toBe('failed');
   });
 });
 

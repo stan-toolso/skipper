@@ -19,7 +19,7 @@ import type { Task } from '../tasks/types.js';
 import { worksessionRepository } from '../worksessions/repository.js';
 import { worksessionPath, worksessionService } from '../worksessions/service.js';
 import type { Worksession } from '../worksessions/types.js';
-import { reviewOf, reviewVerdict, type SessionReview } from './types.js';
+import { isSettledReview, reviewOf, reviewVerdict, type SessionReview } from './types.js';
 
 /**
  * Revue de code par un agent (« Faire relire par un agent », panneau git et PR suivies) : lance une session Claude en
@@ -86,6 +86,18 @@ export function reviewPrompt(input: { review: SessionReview; task: Pick<Task, 't
 async function openPullRequestOf(projectId: string, repo: string, branch: string): Promise<TrackedPullRequest | null> {
   const prs = await trackedPullRequestService.list({ projectId, headBranch: branch, status: ['open'], limit: 5 });
   return prs.find((p) => !foreignRepoOf(p, repo)) ?? null;
+}
+
+/**
+ * Range les relectures précédentes d'un dossier quand une plus récente (`keepId`) a rendu son rapport : seules celles
+ * qui ont conclu et ne tournent plus. Un échec est journalisé sans gêner la publication.
+ */
+async function archiveSupersededReviews(worksessionId: string, keepId: string): Promise<void> {
+  const sessions = await sessionRepository.list({ worksessionId, archived: 'exclude', limit: 50 });
+  for (const s of sessions) {
+    if (s.id === keepId || !isSettledReview(s)) continue;
+    await sessionService.archiveWhenDone(s.id, 'relecture plus récente de la branche', { force: true }).catch((err) => log.warn('[reviews] relecture précédente non archivée', s.id, err));
+  }
 }
 
 /** Une revue est déjà en cours dans ce dossier de travail. */
@@ -229,6 +241,8 @@ export const reviewService = {
     // Le rapport est rendu : la session est terminée pour libérer sa place (un message la relance pour en discuter).
     // Le guetteur tourne sur l'instance meneuse : `end` transmet à l'instance qui porte la session.
     if (session.status === 'running') await sessionService.end(session.id).catch((err) => log.warn('[reviews] fin de la session de relecture', err));
+    // Les relectures précédentes de la branche sont dépassées : elles se rangent (leur rapport reste dans le fil et sur la PR).
+    if (session.worksessionId) await archiveSupersededReviews(session.worksessionId, session.id);
   },
 
   /** Guette la fin du premier tour des sessions de relecture (événements `sessionUpdated`). Renvoie l'arrêt. */

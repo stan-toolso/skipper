@@ -7,14 +7,16 @@ import { worksessionRepository } from '../worksessions/repository.js';
 import type { TrackedPullRequest } from './types.js';
 
 /**
- * Sessions d'agent rangées par Skipper à la fin de leur PR : tant que la PR de leur dossier est ouverte, elles ne
- * s'archivent pas (`sessionService.archiveWhenDone` refuse) ; elles le sont quand elle est fusionnée ou fermée. Seules
- * les sessions d'un agent de projet, non prises en main par une personne, ni sous-sessions, ni revues : une session
- * pilotée par une personne reste à sa main.
+ * Sessions rangées par Skipper à la fin de leur PR : tant que la PR de leur dossier est ouverte, elles ne
+ * s'archivent pas (`sessionService.archiveWhenDone` refuse) ; elles le sont quand elle est fusionnée ou fermée. Les
+ * sessions d'un agent de projet, non prises en main par une personne, ni sous-sessions : une session pilotée par une
+ * personne reste à sa main. Et toutes les relectures de la PR, quel qu'en soit le demandeur : elles n'ont plus rien à
+ * relire (leur rapport reste dans le fil de la tâche et sur la PR).
  */
 export function archivedOnPullRequestEnd(session: Session, isAgent: boolean): boolean {
-  if (!isAgent || session.archivedAt || session.takenOverById || session.parentSessionId) return false;
-  return session.kind !== 'chat' && !reviewOf(session);
+  if (session.archivedAt || session.parentSessionId || session.kind === 'chat') return false;
+  if (reviewOf(session)) return true;
+  return isAgent && !session.takenOverById;
 }
 
 export async function archiveAgentSessionsOfPullRequest(pr: TrackedPullRequest): Promise<number> {

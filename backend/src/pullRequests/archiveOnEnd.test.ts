@@ -30,7 +30,12 @@ describe('sessions d’agent rangées à la fin de leur PR', () => {
     expect(archivedOnPullRequestEnd(session(), false)).toBe(false);
     expect(archivedOnPullRequestEnd(session({ takenOverById: 'u1' }), true)).toBe(false);
     expect(archivedOnPullRequestEnd(session({ parentSessionId: 's0' }), true)).toBe(false);
-    expect(archivedOnPullRequestEnd(session({ config: { review: { pullRequestId: 'x' } } }), true)).toBe(false);
+  });
+
+  it('range aussi les relectures de la PR, quel que soit leur demandeur', () => {
+    expect(archivedOnPullRequestEnd(session({ config: { review: { pullRequestId: 'x' } } }), false)).toBe(true);
+    expect(archivedOnPullRequestEnd(session({ config: { review: { pullRequestId: 'x' } } }), true)).toBe(true);
+    expect(archivedOnPullRequestEnd(session({ config: { review: { pullRequestId: 'x' } }, archivedAt: new Date() }), false)).toBe(false);
   });
 
   it('archive (de force) les sessions d’agent du dossier de la PR fusionnée', async () => {

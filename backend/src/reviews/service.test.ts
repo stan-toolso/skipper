@@ -19,6 +19,7 @@ const m = vi.hoisted(() => ({
   githubFails: false,
   lastResult: null as Record<string, unknown> | null,
   ended: [] as string[],
+  archived: [] as Array<{ id: string; reason: string | null; opts: unknown }>,
   running: new Set<string>(),
 }));
 
@@ -109,6 +110,10 @@ vi.mock('../sessions/service.js', () => ({
     isRunning: (id: string) => m.running.has(id),
     end: async (id: string) => {
       m.ended.push(id);
+    },
+    archiveWhenDone: async (id: string, reason: string | null, opts: unknown) => {
+      m.archived.push({ id, reason, opts });
+      return false;
     },
   },
 }));
@@ -224,6 +229,19 @@ describe('reviewService.report', () => {
     // Une seule publication : les tours suivants (discussion avec l'agent) ne republient rien.
     await reviewService.report('s1');
     expect(m.comments).toHaveLength(1);
+  });
+
+  it('range les relectures précédentes de la branche quand la nouvelle a rendu son rapport, pas celles qui tournent', async () => {
+    m.archived = [];
+    m.sessions = [
+      reviewSession(),
+      reviewSession({ reportedAt: '2026-11-28T10:00:00Z', verdict: 'changes' }, { id: 's0', status: 'completed', activity: null }),
+      reviewSession({}, { id: 's-live', status: 'running', activity: 'busy' }),
+      { id: 'host', projectId: 'p', status: 'running', worksessionId: 'ws1', config: {} } as unknown as Session,
+    ];
+    m.lastResult = { subtype: 'success', is_error: false, result: '✅ Rien de bloquant.' };
+    await reviewService.report('s1');
+    expect(m.archived).toEqual([{ id: 's0', reason: 'relecture plus récente de la branche', opts: { force: true } }]);
   });
 
   it("n'agit pas tant que le premier tour n'est pas fini", async () => {

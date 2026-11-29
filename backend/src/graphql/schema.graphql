@@ -2089,6 +2089,10 @@ type SessionReview {
   task: Task
   "Rapport publié (null tant que l'agent n'a pas conclu)."
   reportedAt: DateTime
+  "Verdict lu dans la première ligne du rapport : approved, changes ou blocking (null : pas encore conclu, ou illisible)."
+  verdict: String
+  "Relecture lancée par la politique de livraison du projet, pas par une personne."
+  auto: Boolean!
   "Rapport de l'agent (Markdown)."
   report: String
   "La relecture n'a pas abouti."
