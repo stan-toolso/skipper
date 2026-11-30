@@ -365,6 +365,42 @@ function SubPrTag({ pr }: { pr: PullRequestRef }) {
   );
 }
 
+/**
+ * Pastille du contrôle (contrôle attesté, .skipper/ci.json) du dernier commit contrôlé de la PR, juste après le statut
+ * de la tâche : une icône teintée (en file, en cours, rouge, en erreur ; vert sans fond), le détail au survol. Rien quand la PR est fusionnée ou fermée. Ouvre la tâche
+ * (section Contrôles : historique et sortie).
+ */
+const CHECK_CHIP: Record<string, { icon: string; text: string; cls: string }> = {
+  QUEUED: { icon: 'bi-clock', text: 'en file', cls: 'pending' },
+  RUNNING: { icon: 'bi-hourglass-split', text: 'en cours', cls: 'running' },
+  PASSED: { icon: 'bi-shield-check', text: 'vert', cls: 'passed' },
+  FAILED: { icon: 'bi-shield-x', text: 'rouge', cls: 'failed' },
+  ERROR: { icon: 'bi-shield-exclamation', text: "n'a pas pu s'exécuter", cls: 'error' },
+};
+
+function CheckChip({ pr, taskId }: { pr: PullRequestRef; taskId: string | null }) {
+  const c = pr.attestedCheck;
+  const state = prState(pr);
+  if (!c || state === 'merged' || state === 'closed') return null;
+  const chip = CHECK_CHIP[c.status];
+  if (!chip) return null;
+  const title = `Contrôle de Skipper (${c.command ?? '?'}) sur ${c.sha.slice(0, 7)} : ${chip.text}${c.seconds != null ? ` en ${c.seconds} s` : ''}${taskId ? ' · ouvrir la tâche (historique des contrôles)' : ''}`;
+  const body = (
+    <>
+      <i className={`bi ${chip.icon}`} />
+    </>
+  );
+  return taskId ? (
+    <Link to={`/tasks/${taskId}`} className={`wb-meta-check check-${chip.cls}`} title={title} aria-label={title}>
+      {body}
+    </Link>
+  ) : (
+    <span className={`wb-meta-check check-${chip.cls}`} title={title} aria-label={title}>
+      {body}
+    </span>
+  );
+}
+
 function RowWithMenu({ to, active, indent, title, items, children }: { to: string; active: boolean; indent: number; title: string; items: MenuItem[]; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
@@ -847,6 +883,7 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
               </span>
             </Link>
           )}
+          {pr && <CheckChip pr={pr} taskId={ws.task?.id ?? null} />}
           {tStatus && session && (
             <span className={`wb-meta-session wb-meta-state ${waiting ? 'pending' : sessionDotClass(session)}`} title={`Session « ${session.name} » : ${statusTitle(session).toLowerCase()}`}>
               <span className={`wb-dot ${sessionDotClass(session)}`} />

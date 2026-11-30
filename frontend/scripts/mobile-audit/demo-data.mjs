@@ -523,6 +523,10 @@ function task(p, title, status, priority, opts = {}) {
     worksession: () => opts.sessions?.[0]?.worksession ?? null,
     pullRequest: null,
     pullRequests: () => pullRequests.filter((pr) => pr.task === t),
+    // Contrôles de la tâche (.skipper/ci.json exécuté par Skipper), du plus récent au plus ancien.
+    checks: () => taskChecks.filter((c) => c.task === t),
+    latestCheck: () => taskChecks.find((c) => c.task === t && c.status !== 'CANCELLED') ?? null,
+    checkConfigured: () => taskChecks.some((c) => c.task === t) || pullRequests.some((pr) => pr.task === t),
     // Sans agent au travail (backend : ATTENTION_JOIN) : en cours, des sessions en charge, aucune ne tourne, pas de PR
     // ouverte. « En attente » avec une date de réveil future (opts.wakeAt), « agent arrêté » sinon (simplifié : le
     // backend tient aussi compte de l'étiquette d'état, d'un compte rendu dans le fil et des sessions en erreur).
@@ -716,7 +720,7 @@ const requests = [
 
 let prSeq = 0;
 const pr = (p, t, number, title, headBranch, stage, opts = {}) => ({
-  __typename: 'TrackedPullRequest', id: `pr-${++prSeq}`, project: p, task: t, repo: p.gitUrl.replace('https://github.com/', ''), foreignRepo: false, risk: opts.risk ?? null, attestedCheck: opts.attestedCheck ?? null, policyState: opts.policyState ?? null,
+  __typename: 'TrackedPullRequest', id: `pr-${++prSeq}`, project: p, task: t, repo: p.gitUrl.replace('https://github.com/', ''), foreignRepo: false, risk: opts.risk ?? null, attestedCheck: opts.attestedCheck ?? (t ? latestCheckOf(t) : null), policyState: opts.policyState ?? null,
   number, url: number ? `${p.gitUrl}/pull/${number}` : '', worksession: () => sessions.find((s) => s.worksession?.branch === headBranch)?.worksession ?? null,
   localCommits: stage === 'PENDING' ? 3 : 0, localChanges: stage === 'PENDING' ? 2 : 0, title, headBranch, baseBranch: 'main',
   status: { PENDING: 'PENDING', DRAFT: 'OPEN', TO_MERGE: 'OPEN', MERGED: 'MERGED', CANCELLED: 'CLOSED' }[stage], isDraft: stage === 'DRAFT', stage,
@@ -725,6 +729,27 @@ const pr = (p, t, number, title, headBranch, stage, opts = {}) => ({
   openedAt: ago(opts.age ?? 60 * 5), mergedAt: stage === 'MERGED' ? ago(60 * 22) : null, closedAt: null, createdAt: ago(opts.age ?? 60 * 5), updatedAt: ago(10),
   github: null, session: () => sessions.find((s) => s.worksession?.branch === headBranch) ?? null,
 });
+// Contrôles des tâches : exécutions du contrôle du dépôt par Skipper (historique, file d'attente du projet).
+let checkSeq = 0;
+const check = (t, sha, status, trigger, minutesAgo, opts = {}) => ({
+  __typename: 'AttestedCheck', id: `ck-${++checkSeq}`, task: t, sha, branch: opts.branch ?? null, status, source: trigger === 'PR_OPEN' ? 'PR_OPEN' : 'SKIPPER', trigger,
+  command: opts.command ?? 'npm run ci', timeoutSeconds: 900, seconds: status === 'RUNNING' || status === 'QUEUED' ? null : (opts.seconds ?? 184), exitCode: status === 'FAILED' ? 1 : status === 'PASSED' ? 0 : null,
+  log: opts.log ?? null, error: opts.error ?? null, attempts: opts.attempts ?? 1, queuePosition: status === 'QUEUED' ? (opts.position ?? 1) : null,
+  requestedBy: opts.by ?? null, requestedBySession: opts.session ?? null, cancelledBy: null, pullRequest: null,
+  createdAt: ago(minutesAgo), startedAt: status === 'QUEUED' ? null : ago(minutesAgo), finishedAt: status === 'RUNNING' || status === 'QUEUED' ? null : ago(Math.max(0, minutesAgo - 3)),
+});
+const FAILED_LOG = `> npm run ci\n\n✓ src/lib/format.test.ts (12 tests)\n✓ src/components/Header.test.tsx (4 tests)\n✗ src/components/ContactForm.test.tsx > le formulaire tient dans 320 px\n  AssertionError: expected 412 to be less than or equal to 320\n   ❯ src/components/ContactForm.test.tsx:41:29\n\nTest Files  1 failed | 23 passed (24)\n     Tests  1 failed | 211 passed (212)`;
+const taskChecks = [
+  check(T.contact, '4f2a9c1e7b', 'RUNNING', 'PUSH', 2, { branch: 'formulaire-contact' }),
+  check(T.contact, 'b81d0e4a55', 'FAILED', 'AGENT', 38, { branch: 'formulaire-contact', session: S.contact, log: FAILED_LOG, seconds: 203 }),
+  check(T.contact, 'b81d0e4a55', 'ERROR', 'PUSH', 52, { branch: 'formulaire-contact', error: 'contrôle interrompu (instance arrêtée ou délai dépassé)', seconds: 12 }),
+  check(T.contact, '0c7f3a19d2', 'PASSED', 'PR_OPEN', 60 * 4, { branch: 'formulaire-contact', seconds: 176 }),
+  check(T.cotis, '5e1f0a2b9c', 'PASSED', 'POLICY', 30, { branch: 'max-cotisations', seconds: 182 }),
+  check(T.cotis, '2a9d4c7e01', 'FAILED', 'PUSH', 60 * 2, { branch: 'max-cotisations', log: FAILED_LOG, seconds: 191 }),
+  check(T.pdf, '9e0b2f6d3a', 'QUEUED', 'MANUAL', 1, { branch: 'export-pdf', by: U.me, position: 2 }),
+];
+const latestCheckOf = (t) => taskChecks.find((c) => c.task === t && c.status !== 'CANCELLED') ?? null;
+
 const pullRequests = [
   pr(P.site, T.tarifs, null, 'Refonte de la page tarifs', 'page-tarifs', 'PENDING'),
   pr(P.site, T.cookies, null, 'Bandeau cookies conforme CNIL', 'bandeau-cookies', 'PENDING'),

@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { auditService } from '../audit/service.js';
 import { approvalService } from '../approvals/service.js';
 import { agentService } from '../agents/service.js';
@@ -13,7 +15,9 @@ import type { DeliveryTaskLink } from '../deliveries/qualityRepository.js';
 import { describeCi, pullRequestService, type MergeMethod } from '../git/pullRequests.js';
 import type { MergeApproval } from '../pullRequests/mergeApproval.js';
 import { localCheck, localCheckRefusal } from '../pullRequests/localCheck.js';
-import { attestedChecks } from '../deliveries/attestedChecks.js';
+import { attestedChecks, STATUS_LABELS, TRIGGER_LABELS } from '../deliveries/attestedChecks.js';
+import type { AttestedCheck } from '../deliveries/attestedCheckRepository.js';
+import { headCommitOf } from '../git/service.js';
 import { foreignRepoOf, trackedPullRequestService } from '../pullRequests/service.js';
 import { describePullRequest, pullRequestRef, PR_STAGES, SETTABLE_PR_STATUSES, type PullRequestStage, type TrackedPullRequest, type TrackedPullRequestStatus } from '../pullRequests/types.js';
 import { traceSessionEvent } from '../sessions/events.js';
@@ -38,7 +42,7 @@ const failure = (t: string) => ({ content: [{ type: 'text' as const, text: t }],
  * implicite de la personne qui a demandé le travail), sans rien exécuter. `ci_status` ne fait que lire l'état de la CI.
  * `deploy_record` ne fait qu'enregistrer un déploiement déjà fait (et prévenir les agents qui suivent les déploiements).
  */
-export const TASKS_FREE_TOOLS = ['list', 'get', 'create', 'update', 'claim', 'release', 'comment', 'react', 'people', 'request_approval', 'pr_list', 'pr_register', 'pr_update', 'pr_merge', 'ci_status', 'deploy_record'].map((t) => `mcp__tasks__${t}`);
+export const TASKS_FREE_TOOLS = ['list', 'get', 'create', 'update', 'claim', 'release', 'comment', 'react', 'people', 'request_approval', 'pr_list', 'pr_register', 'pr_update', 'pr_merge', 'ci_status', 'check_run', 'deploy_record'].map((t) => `mcp__tasks__${t}`);
 
 /** Ce que le provider de la session fournit au serveur `tasks`. */
 export interface TasksMcpOptions {
@@ -423,9 +427,40 @@ export function createTasksMcpServer(project: Project, sessionId: string, sessio
             const ci = await pullRequestService.ciStatus(project.id, account?.userId ?? s.ownerId, target);
             const lines = ci.checks.map((c) => `- ${c.name} : ${c.state}${c.url ? ` (${c.url})` : ''}`);
             const attested = ci.sha ? await attestedChecks.find(project.id, ci.sha).catch(() => null) : null;
-            const label = { running: 'en cours', passed: 'vert', failed: 'rouge', error: "n'a pas pu s'exécuter" } as const;
-            const attestedLine = attested ? `Contrôle attesté par Skipper (${attested.command ?? '?'}) : ${label[attested.status]}${attested.seconds != null ? `, ${attested.seconds} s` : ''}` : '';
+            const attestedLine = attested ? `Contrôle de Skipper : ${await describeCheck(attested)}` : '';
             return [`${target} @ ${ci.sha.slice(0, 7)} : ${describeCi(ci)}`, ...lines, attestedLine].filter(Boolean).join('\n');
+          }),
+      ),
+
+      tool(
+        'check_run',
+        "Demande à Skipper le contrôle officiel du dépôt (commande de `.skipper/ci.json` de la branche de base) sur le dernier commit de ton dossier de travail : Skipper l'exécute dans un dossier propre extrait à ce commit, dans l'environnement du projet, l'enregistre sur la tâche (historique, journal) et t'envoie le résultat par un message « [Contrôle] » quand il est fini. C'est le seul contrôle qui compte (fusion automatique, mise en production) : ne lance pas toi-même la commande de ci.json pour attester que c'est vert. Commite d'abord (les fichiers non commités ne sont pas contrôlés) ; pas besoin de pousser. Ne boucle pas en l'attendant : continue autre chose ou termine ton tour. Un commit qui a déjà un résultat n'est pas relancé, sauf rerun.",
+        {
+          rerun: z.boolean().optional().describe('Relancer même si ce commit a déjà un résultat (contrôle instable, environnement corrigé)'),
+          task_id: z.string().optional().describe('Tâche à laquelle rattacher le contrôle ; défaut : la tâche de ta branche'),
+        },
+        async ({ rerun, task_id }) =>
+          run(async () => {
+            const s = await sessionContext();
+            if (!s.worksessionId) throw new Error('Cette session travaille dans le dossier principal : le contrôle porte sur le commit d’une work session (branche de tâche).');
+            const ws = await worksessionService.get(s.worksessionId);
+            const dir = worksessionPath(project, ws);
+            const sha = await headCommitOf(dir);
+            if (!sha) throw new Error("Aucun commit dans ton dossier de travail : commite d'abord.");
+            const dirty = await execFileAsync('git', ['status', '--porcelain'], { cwd: dir }).then((r) => r.stdout.trim().length > 0).catch(() => false);
+            const task = task_id ? await own(task_id) : (await taskService.list({ projectId: project.id, branch: ws.branch }))[0] ?? null;
+            const pr = await trackedPullRequestService.list({ projectId: project.id, worksessionId: ws.id, status: ['open', 'pending'], limit: 1 }).then((l) => l[0] ?? null).catch(() => null);
+            let queued;
+            try {
+              queued = await attestedChecks.enqueue(project, { sha, branch: ws.branch, baseBranch: pr?.baseBranch || project.gitBranch || 'main', taskId: task?.id ?? pr?.taskId ?? null, pullRequestId: pr?.id ?? null, worksessionId: ws.id, trigger: 'agent', requestedBySessionId: sessionId, force: rerun });
+            } catch (err) {
+              throw new Error(`Contrôle mal déclaré sur la branche de base : ${(err as Error).message}`);
+            }
+            if (!queued) return "Le dépôt ne déclare pas de contrôle sur sa branche de base (.skipper/ci.json) : rien à lancer. Vérifie ton travail avec les commandes habituelles du projet.";
+            const c = queued.check;
+            const warn = dirty ? '\nAttention : ton dossier a des modifications non commitées, elles ne sont pas contrôlées.' : '';
+            if (c.status === 'passed' || c.status === 'failed') return `Ce commit a déjà un résultat : ${await describeCheck(c)}. Passe rerun: true pour le relancer.${warn}`;
+            return `Contrôle ${c.id} : ${await describeCheck(c)}. Tu recevras le résultat par un message « [Contrôle] » ; ne lance pas la commande toi-même et ne boucle pas en l'attendant.${warn}`;
           }),
       ),
 
@@ -501,7 +536,7 @@ export function createTasksMcpServer(project: Project, sessionId: string, sessio
               const dir = worksessionPath(project, ws);
               const result = await localCheck.run(project, dir);
               // Lancé par Skipper dans un dossier sans modification : vaut contrôle attesté du commit (politique de livraison).
-              await attestedChecks.recordPrOpenResult(project, { repoDir: dir, baseBranch: base?.trim() || project.gitBranch || 'main', branch: ws.branch, result });
+              await attestedChecks.recordPrOpenResult(project, { repoDir: dir, baseBranch: base?.trim() || project.gitBranch || 'main', branch: ws.branch, taskId: t.id, worksessionId: ws.id, sessionId, result });
               const refusal = localCheckRefusal(result);
               if (refusal) throw new Error(refusal);
             }
@@ -603,4 +638,16 @@ export function createTasksMcpServer(project: Project, sessionId: string, sessio
       ),
     ],
   });
+}
+
+const execFileAsync = promisify(execFile);
+
+/** Une ligne lisible d'un contrôle (outils check_run et ci_status). */
+async function describeCheck(c: AttestedCheck): Promise<string> {
+  const position = c.status === 'queued' ? await attestedChecks.queuePosition(c).catch(() => null) : null;
+  const parts = [`${c.command ?? '?'} sur ${c.sha.slice(0, 7)}`, STATUS_LABELS[c.status] + (position ? ` (rang ${position} dans la file du projet)` : ''), TRIGGER_LABELS[c.trigger]];
+  if (c.seconds != null) parts.push(`${c.seconds} s`);
+  if (c.status === 'running' && c.startedAt) parts.push(`depuis ${Math.round((Date.now() - c.startedAt.getTime()) / 60000)} min`);
+  if (c.error) parts.push(c.error);
+  return parts.join(' · ');
 }

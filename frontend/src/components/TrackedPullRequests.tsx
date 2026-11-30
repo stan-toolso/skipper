@@ -91,7 +91,9 @@ function riskTitle(r: NonNullable<TrackedPullRequestSummary['risk']>): string {
 }
 
 const ATTESTED: Record<AttestedCheck['status'], { icon: string; cls: string; label: string }> = {
+  QUEUED: { icon: 'bi-clock', cls: 'text-secondary', label: 'en file' },
   RUNNING: { icon: 'bi-hourglass-split', cls: 'text-secondary', label: 'en cours' },
+  CANCELLED: { icon: 'bi-slash-circle', cls: 'text-secondary', label: 'annulé' },
   PASSED: { icon: 'bi-shield-check', cls: 'text-success', label: 'vert' },
   FAILED: { icon: 'bi-shield-x', cls: 'text-danger', label: 'rouge' },
   ERROR: { icon: 'bi-shield-exclamation', cls: 'text-warning', label: "n'a pas pu s'exécuter" },

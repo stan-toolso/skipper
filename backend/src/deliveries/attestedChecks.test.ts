@@ -6,14 +6,21 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   root: '',
+  repo: '',
+  project: { id: 'p', name: 'Curso', slug: 'curso' },
   execs: [] as Array<{ command: string[]; cwd?: string; files: string[] }>,
   code: 0,
   finished: [] as Array<{ id: string; status: string; log?: string | null; error?: string | null }>,
   recorded: [] as Array<Record<string, unknown>>,
   claimed: true,
+  queue: [] as Array<Record<string, unknown>>,
+  enqueued: [] as Array<Record<string, unknown>>,
 }));
 
-vi.mock('../instances/registry.js', () => ({ instanceRegistry: { id: 'i1', liveIds: async () => ['i1'] } }));
+vi.mock('../instances/registry.js', () => ({ instanceRegistry: { id: 'i1', draining: false, liveIds: async () => ['i1'] } }));
+vi.mock('../instances/leadership.js', () => ({ leadership: { isLeader: false } }));
+vi.mock('../projects/workspace.js', () => ({ workspacePath: () => m.repo }));
+vi.mock('../projects/service.js', () => ({ projectService: { get: async () => m.project } }));
 vi.mock('../previews/deps.js', () => ({ seedWorksessionDeps: async () => 'none' }));
 vi.mock('../worksessions/service.js', () => ({ worksessionsRoot: () => m.root }));
 vi.mock('../runners/index.js', () => ({
@@ -27,7 +34,11 @@ vi.mock('../runners/index.js', () => ({
 }));
 vi.mock('./attestedCheckRepository.js', () => ({
   attestedCheckRepository: {
-    claim: async (input: { sha: string }) => (m.claimed ? { id: 'c1', sha: input.sha, attempts: 1 } : null),
+    claimNext: async () => m.queue.shift() ?? null,
+    enqueue: async (input: Record<string, unknown>) => {
+      m.enqueued.push(input);
+      return { check: { id: 'q1', status: 'queued', ...input }, created: true };
+    },
     finish: async (id: string, r: { status: string; log?: string | null; error?: string | null }) => {
       m.finished.push({ id, ...r });
       return { id, ...r };
@@ -41,7 +52,8 @@ const { attestedChecks, checkConfigAt } = await import('./attestedChecks.js');
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } }).trim();
 const base = mkdtempSync(path.join(tmpdir(), 'attested-'));
 const repo = path.join(base, 'repo');
-const project = { id: 'p', name: 'Curso', slug: 'curso' } as never;
+m.repo = repo;
+const project = m.project as never;
 let mainSha = '';
 let branchSha = '';
 
@@ -67,6 +79,8 @@ beforeEach(() => {
   m.recorded = [];
   m.code = 0;
   m.claimed = true;
+  m.queue = [];
+  m.enqueued = [];
 });
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
@@ -79,8 +93,7 @@ describe('contrôle attesté', () => {
 
   it('extrait le commit dans un dossier propre, lance la commande, range le résultat et nettoie', async () => {
     m.code = 1;
-    const config = { command: './test.sh ci', timeoutSeconds: 300 };
-    const done = await attestedChecks.execute(project, { id: 'c1', attempts: 1 } as never, { repoDir: repo, sha: branchSha, config });
+    const done = await attestedChecks.execute(project, { id: 'c1', attempts: 1, sha: branchSha, command: './test.sh ci', timeoutSeconds: 300 } as never);
     expect(m.execs).toHaveLength(1);
     expect(m.execs[0].command).toEqual(['sh', '-c', './test.sh ci']);
     expect(m.execs[0].cwd).toContain('.skipper-checks');
@@ -92,7 +105,7 @@ describe('contrôle attesté', () => {
   });
 
   it('un commit introuvable devient une erreur (relançable), jamais une exception', async () => {
-    const done = await attestedChecks.execute(project, { id: 'c1', attempts: 1 } as never, { repoDir: repo, sha: 'f'.repeat(40), config: { command: 'x', timeoutSeconds: 10 } });
+    const done = await attestedChecks.execute(project, { id: 'c1', attempts: 1, sha: 'f'.repeat(40), command: 'x', timeoutSeconds: 10 } as never);
     expect(done).toMatchObject({ status: 'error' });
     expect(m.execs).toEqual([]);
   });
@@ -106,5 +119,21 @@ describe('contrôle attesté', () => {
     git(repo, 'checkout', '-q', '--', 'a.txt');
     await attestedChecks.recordPrOpenResult(project, { repoDir: repo, baseBranch: 'main', branch: 'main', result: { status: 'passed', seconds: 3, command: 'true' } });
     expect(m.recorded).toHaveLength(1);
+  });
+
+  it('met en file avec la commande de la base ; rien sans contrôle déclaré', async () => {
+    const r = await attestedChecks.enqueue(project, { sha: branchSha, branch: 'feature', baseBranch: 'main', taskId: 't1', pullRequestId: 'pr1', worksessionId: null, trigger: 'push' });
+    expect(r?.created).toBe(true);
+    expect(m.enqueued[0]).toMatchObject({ sha: branchSha, command: './test.sh ci', timeoutSeconds: 300, trigger: 'push', taskId: 't1' });
+    expect(await attestedChecks.enqueue(project, { sha: branchSha, branch: 'feature', baseBranch: 'inconnue', taskId: null, pullRequestId: null, worksessionId: null, trigger: 'agent' })).toBeNull();
+  });
+
+  it('la file lance les contrôles réservés et prévient les écouteurs', async () => {
+    const seen: string[] = [];
+    attestedChecks.onFinished('test', (c) => void seen.push(`${c.id}:${c.status}`));
+    m.queue = [{ id: 'q1', projectId: 'p', attempts: 1, sha: branchSha, command: './test.sh ci', timeoutSeconds: 300 }];
+    await attestedChecks.pump();
+    await vi.waitFor(() => expect(seen).toEqual(['q1:passed']));
+    expect(m.execs).toHaveLength(1);
   });
 });

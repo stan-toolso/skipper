@@ -157,8 +157,9 @@ export const deliveryPolicyService = {
     let check: CheckState | null = null;
     if (checkConfig && headSha) {
       const found = await attestedChecks.find(project.id, headSha);
-      if (found && !found.pullRequestId) await attestedChecks.attachToPullRequest(project.id, headSha, pr.id).catch(() => undefined);
-      check = { status: found ? found.status : 'missing', attempts: found?.attempts ?? 0, failures: await attestedChecks.failedCount(pr.id) };
+      if (found && (!found.pullRequestId || !found.taskId)) await attestedChecks.attachToPullRequest(project.id, headSha, pr.id, task.id).catch(() => undefined);
+      const status = !found ? 'missing' : found.status === 'queued' ? 'running' : found.status === 'cancelled' ? 'missing' : found.status;
+      check = { status, attempts: found?.attempts ?? 0, failures: await attestedChecks.failedCount(pr.id) };
     }
     // Niveau de risque : évalué une fois par commit, dès qu'une relecture favorable de ce commit existe.
     const approvedReview = headSha ? reviews.find((r) => r.headSha === headSha && r.done && !r.error && r.verdict === 'approved') : undefined;
@@ -195,9 +196,8 @@ export const deliveryPolicyService = {
 
     if (decision.action === 'check') {
       if (!checkConfig || !headSha) return note(pr, { action: 'wait', reason: 'contrôle attesté indisponible' });
-      if (attestedChecks.busy(project.id)) return note(pr, { action: 'wait', reason: 'un autre contrôle attesté du projet est en cours' });
-      const started = await attestedChecks.start(project, { repoDir: dir, sha: headSha, branch: ws.branch, pullRequestId: pr.id, config: checkConfig }, (done) => void this.afterCheck(project.id, pr.id, done));
-      if (!started) return note(pr, { action: 'wait', reason: 'contrôle attesté déjà lancé' });
+      const queued = await attestedChecks.enqueue(project, { sha: headSha, branch: ws.branch, baseBranch: pr.baseBranch || project.gitBranch || 'main', taskId: task.id, pullRequestId: pr.id, worksessionId: ws.id, trigger: 'policy', config: checkConfig, force: check?.status === 'error' });
+      if (!queued?.created) return note(pr, { action: 'wait', reason: 'contrôle attesté déjà lancé' });
       note(pr, decision);
       return decision;
     }
@@ -320,17 +320,10 @@ export const deliveryPolicyService = {
     await riskService.unblock(pullRequestId);
   },
 
-  /** Fin d'un contrôle attesté : un échec revient au développeur ; puis nouveau passage sur le projet. */
-  async afterCheck(projectId: string, pullRequestId: string, check: AttestedCheck): Promise<void> {
-    try {
-      if (check.status === 'failed') {
-        const pr = await trackedPullRequestService.get(pullRequestId);
-        if (pr.status === 'open') await sendToDeveloper(pr, checkFailurePrompt(pr, check));
-      }
-    } catch (err) {
-      log.warn('[deliveries] retour du contrôle attesté au développeur', err);
-    }
-    await this.evaluateProject(projectId).catch((err) => log.warn('[deliveries] politique de livraison après un contrôle', err));
+  /** Fin d'un contrôle d'une PR : nouveau passage sur le projet (le retour au développeur est fait par checkFeedback.ts). */
+  async afterCheck(check: AttestedCheck): Promise<void> {
+    if (!check.pullRequestId) return;
+    await this.evaluateProject(check.projectId).catch((err) => log.warn('[deliveries] politique de livraison après un contrôle', err));
   },
 
   /** Rapport d'une relecture lancée par la politique : une demande de corrections revient au développeur. */
@@ -364,8 +357,8 @@ export const deliveryPolicyService = {
       await this.afterReview(session, review).catch((err) => log.warn('[deliveries] retour de la relecture au développeur', err));
       void this.evaluateProject(session.projectId).catch((err) => log.warn('[deliveries] politique de livraison après une relecture', err));
     });
+    attestedChecks.onFinished('delivery-policy', (check) => this.afterCheck(check));
     timer = setInterval(() => {
-      void attestedChecks.recover().catch((err) => log.warn('[deliveries] balayage des contrôles attestés', err));
       void this.tick().catch((err) => log.error('[deliveries] politique de livraison', err));
     }, TICK_MS);
     timer.unref?.();
@@ -411,13 +404,7 @@ export function stateOf(decision: AutoMergeDecision): { reason: string; until: D
 }
 
 /** L'instruction envoyée au développeur après un contrôle attesté rouge. */
-export function checkFailurePrompt(pr: Pick<TrackedPullRequest, 'number' | 'title' | 'headBranch'>, check: Pick<AttestedCheck, 'sha' | 'command' | 'seconds' | 'log'>): string {
-  return [
-    `[Contrôle attesté] Skipper a lancé le contrôle du dépôt (\`${check.command ?? '?'}\`, déclaré par \`.skipper/ci.json\` de la branche de base) sur le commit ${check.sha.slice(0, 7)} de ta branche \`${pr.headBranch}\`, dans un dossier propre : il **échoue**${check.seconds != null ? ` (${check.seconds} s)` : ''}. La pull request #${pr.number ?? '?'} « ${pr.title} » ne sera ni relue ni fusionnée tant qu'il n'est pas vert.`,
-    "Trouve la cause et corrige-la (n'affaiblis, ne saute et ne supprime aucun test), relance le contrôle chez toi, commite et pousse : Skipper recontrôle le nouveau commit tout seul. Si la cause est hors de ta branche (main déjà rouge, environnement), dis-le dans le fil de la tâche.",
-    `Fin de la sortie :\n\`\`\`\n${(check.log ?? '').trim().slice(-6000)}\n\`\`\``,
-  ].join('\n\n');
-}
+export { checkFailurePrompt } from './checkFeedback.js';
 
 /** L'instruction envoyée au développeur après une relecture défavorable. */
 export function reviewFeedbackPrompt(pr: Pick<TrackedPullRequest, 'number' | 'title' | 'headBranch'>, review: Pick<SessionReview, 'verdict' | 'report' | 'headSha'>, reviewSessionId: string): string {

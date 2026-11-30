@@ -468,6 +468,12 @@ type Task {
   pullRequest: PullRequest
   "Pull requests suivies de la tâche (objets Skipper : étape, déploiement, note), celles qui attendent une action d'abord."
   pullRequests: [TrackedPullRequest!]!
+  "Contrôles de la tâche (exécutions de .skipper/ci.json par Skipper), du plus récent au plus ancien."
+  checks(limit: Int): [AttestedCheck!]!
+  "Dernier contrôle de la tâche (hors annulés) ; null : aucun."
+  latestCheck: AttestedCheck
+  "Le dépôt déclare-t-il un contrôle (.skipper/ci.json sur la branche de base) ? Permet d'en lancer un depuis la tâche."
+  checkConfigured: Boolean!
   "Tâches du même projet dont celle-ci dépend (« bloquée par »), dans l'ordre d'ajout."
   dependsOn: [Task!]!
   "Celles de dependsOn qui ne sont pas terminées (une annulée bloque encore) : tant qu'il en reste, la tâche ne peut pas être confiée à un agent."
@@ -1906,21 +1912,40 @@ type PullRequestRisk {
   autoMergedAt: DateTime
 }
 
-"Contrôle attesté : le contrôle du dépôt (.skipper/ci.json de la branche de base) lancé par Skipper sur le commit exact d'une PR, dans un dossier propre."
+"""
+Contrôle d'une tâche (contrôle attesté) : une exécution, par Skipper, du contrôle déclaré par le dépôt (.skipper/ci.json
+de la branche de base) sur un commit exact, dans un dossier propre et l'environnement du projet. Chaque exécution est
+gardée (historique), rattachée à la tâche, à la PR et au dossier de travail, avec son déclencheur et qui l'a demandée.
+"""
 type AttestedCheck {
   id: ID!
   sha: String!
-  "RUNNING, PASSED, FAILED ou ERROR (n'a pas pu s'exécuter)."
+  branch: String
+  "QUEUED (en file), RUNNING, PASSED, FAILED, ERROR (n'a pas pu s'exécuter) ou CANCELLED."
   status: String!
   "SKIPPER (dossier propre) ou PR_OPEN (contrôle de pr_open, dossier sans modification)."
   source: String!
+  "PUSH (commit poussé d'une PR), POLICY (politique de livraison), AGENT (outil tasks.check_run), MANUAL (une personne), PR_OPEN, DEPLOY (mise en production)."
+  trigger: String!
   command: String
+  "Délai de la commande (secondes)."
+  timeoutSeconds: Int
   seconds: Int
+  exitCode: Int
   "Fin de la sortie."
   log: String
   error: String
+  "Rang de l'exécution parmi celles du même commit (1 : la première)."
   attempts: Int!
+  "Rang dans la file du projet (1 : le prochain), seulement en file."
+  queuePosition: Int
+  requestedBy: User
+  requestedBySession: Session
+  cancelledBy: User
+  task: Task
+  pullRequest: TrackedPullRequest
   createdAt: DateTime!
+  startedAt: DateTime
   finishedAt: DateTime
 }
 
@@ -3885,6 +3910,10 @@ type Mutation {
   setDeliveryPolicy(projectId: ID!, rules: [DeliveryPolicyRuleInput!]!, defaultMode: DeliveryPolicyMode, reviewAll: Boolean, maxAutoLevel: Int, autoDeploy: Boolean, vetoMaxLevel: Int, vetoMinutes: Int, vetoHours: String, dailyDigest: Boolean): DeliveryPolicy
   "Bloque la fusion automatique d'une PR suivie par la politique de livraison (membre) : elle attendra un accord explicite (« Livrer »)."
   blockAutoMerge(pullRequestId: ID!, reason: String): TrackedPullRequest!
+  "Lance le contrôle du dépôt sur le dernier commit de la branche de la tâche (membre) ; rerun : même si ce commit a déjà un résultat."
+  runTaskCheck(taskId: ID!, rerun: Boolean): AttestedCheck!
+  "Annule un contrôle encore en file (membre) ; un contrôle en cours va à son terme."
+  cancelTaskCheck(taskId: ID!, id: ID!): AttestedCheck!
   "Lève le blocage : la politique reprend la PR (un nouveau délai d'opposition est annoncé s'il y a lieu)."
   unblockAutoMerge(pullRequestId: ID!): TrackedPullRequest!
   "Règle les étiquettes qualité et la fenêtre du projet (administrateurs ; reset : défaut), puis recalcule les rattachements."

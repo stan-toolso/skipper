@@ -239,6 +239,8 @@ export const AUDITED: Record<string, MutationAudit> = {
   duplicateSharedPage: { action: 'page.duplicate', lookup: ['shared_page', 'id'], details: (a, r) => ({ copyId: r?.id, title: r?.title, version: a.version ?? null }) },
   // Livraisons : la configuration du déploiement (livrer, déployer et annuler sont inscrits par deliveries/service.ts).
   setDeliveryPolicy: { action: 'delivery.policy', project: 'projectId', targetId: () => null, details: (a) => ({ rules: a.rules ?? [], defaultMode: a.defaultMode ?? null, reviewAll: a.reviewAll ?? null, maxAutoLevel: a.maxAutoLevel ?? null, autoDeploy: a.autoDeploy ?? null, vetoMaxLevel: a.vetoMaxLevel ?? null, vetoMinutes: a.vetoMinutes ?? null, vetoHours: a.vetoHours ?? null, dailyDigest: a.dailyDigest ?? null }) },
+  runTaskCheck: { action: 'task.check_run', lookup: ['task', 'taskId'], details: (a, r) => ({ checkId: r?.id ?? null, sha: r?.sha ?? null, rerun: Boolean(a.rerun) }) },
+  cancelTaskCheck: { action: 'task.check_cancel', lookup: ['task', 'taskId'], details: (a) => ({ checkId: a.id }) },
   blockAutoMerge: { action: 'delivery.block', lookup: ['pull_request', 'pullRequestId'], details: (a) => ({ reason: a.reason ?? null }) },
   unblockAutoMerge: { action: 'delivery.unblock', lookup: ['pull_request', 'pullRequestId'] },
   setDeployConfig: { action: 'delivery.config', project: 'projectId', targetId: () => null, details: (a) => ({ vaultItem: a.input?.vaultItem ?? null, command: a.input?.command ?? null, branch: a.input?.branch ?? null }) },

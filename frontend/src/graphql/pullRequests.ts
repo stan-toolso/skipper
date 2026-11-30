@@ -64,8 +64,9 @@ export const canResolveConflicts = (pr: Pick<TrackedPullRequest, 'status' | 'mer
 export interface AttestedCheck {
   id: string;
   sha: string;
-  status: 'RUNNING' | 'PASSED' | 'FAILED' | 'ERROR';
+  status: 'QUEUED' | 'RUNNING' | 'PASSED' | 'FAILED' | 'ERROR' | 'CANCELLED';
   source: 'SKIPPER' | 'PR_OPEN';
+  startedAt?: string | null;
   command: string | null;
   seconds: number | null;
   finishedAt: string | null;
@@ -138,6 +139,7 @@ export const TRACKED_PULL_REQUEST_FIELDS = gql`
       source
       command
       seconds
+      startedAt
       finishedAt
     }
     reviewDecision
@@ -219,6 +221,7 @@ export const TASK_PULL_REQUEST_FIELDS = gql`
       source
       command
       seconds
+      startedAt
       finishedAt
     }
     reviewDecision

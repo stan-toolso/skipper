@@ -53,6 +53,8 @@ import { containerMonitor } from './runners/monitor.js';
 import { trackedPullRequestService } from './pullRequests/service.js';
 import { reviewService } from './reviews/service.js';
 import { deliveryPolicyService } from './deliveries/autoMerge.js';
+import { attestedChecks } from './deliveries/attestedChecks.js';
+import { registerCheckFeedback } from './deliveries/checkFeedback.js';
 import { healthService } from './health/service.js';
 import { loginService } from './settings/login.js';
 import { migrateLegacyCredentials } from './settings/legacy.js';
@@ -196,6 +198,9 @@ async function main() {
     log.info(active.length ? `[auth] connexion : ${active.join(', ')}${googleAuth.configured ? ` (callback Google ${googleAuth.redirectUri})` : ''}` : '[auth] aucun mode de connexion actif : personne ne peut se connecter');
   }
 
+  // Résultat des contrôles des tâches renvoyé aux sessions (toute instance : un contrôle de mise en production finit où il a été lancé).
+  registerCheckFeedback();
+
   // Guetteur des sessions de relecture (publication de leur rapport), tâche de l'instance meneuse.
   let stopReviewWatcher: (() => void) | null = null;
   /**
@@ -224,6 +229,8 @@ async function main() {
     { name: 'purge des secrets de session', start: () => sessionSecretService.start(), stop: () => sessionSecretService.stop() },
     // Après le guetteur des relectures : écoute leurs rapports pour fusionner dès qu'une relecture est favorable.
     { name: 'politique de livraison', start: () => deliveryPolicyService.start(), stop: () => deliveryPolicyService.stop() },
+    // File des contrôles des tâches (.skipper/ci.json) et contrôle de chaque commit poussé d'une PR.
+    { name: 'contrôles des tâches', start: () => attestedChecks.start(), stop: () => attestedChecks.stop() },
     { name: 'retrait des dossiers archivés', start: () => archivedWorksessionPurge.start(), stop: () => archivedWorksessionPurge.stop() },
     { name: 'arrêt des processus des sessions terminées', start: () => sessionProcessSweep.start(), stop: () => sessionProcessSweep.stop() },
     { name: 'arrêt des aperçus sans visite', start: () => previewIdleSweep.start(), stop: () => previewIdleSweep.stop() },

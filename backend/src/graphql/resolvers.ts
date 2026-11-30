@@ -58,6 +58,8 @@ import type { Delivery, DeployConfig, DeployConfigInput } from '../deliveries/ty
 import { deliveryPolicyService } from '../deliveries/autoMerge.js';
 import type { DeliveryPolicy, DeliveryPolicyRule } from '../deliveries/policy.js';
 import type { AttestedCheck } from '../deliveries/attestedCheckRepository.js';
+import { attestedChecks } from '../deliveries/attestedChecks.js';
+import { taskChecks } from '../deliveries/taskChecks.js';
 import { ciVerdict } from '../git/pullRequests.js';
 import { requestGitConflictResolution } from '../git/conflicts.js';
 import { reviewService } from '../reviews/service.js';
@@ -573,6 +575,9 @@ export const resolvers = {
     mentionables: (t: Task) => taskService.mentionables(t.projectId),
     pullRequest: (t: Task, _: unknown, ctx: Ctx) => (t.branch ? pullRequestService.forBranch(t.projectId, ctx.user?.id, t.branch) : null),
     pullRequests: async (t: Task, _: unknown, ctx: Ctx) => (await loadersOf(ctx).taskPullRequests(t.id)) ?? [],
+    checks: (t: Task, args: { limit?: number | null }) => attestedChecks.listForTask(t.id, args.limit ?? 30),
+    latestCheck: async (t: Task, _: unknown, ctx: Ctx) => (await loadersOf(ctx).taskLatestCheck(t.id)) ?? null,
+    checkConfigured: (t: Task) => taskChecks.configured(t).catch(() => false),
     worksession: async (t: Task, _: unknown, ctx: Ctx) => (await loadersOf(ctx).taskWorksession(t.id)) ?? null,
     attachments: (t: Task) => (t.attachmentCount ? taskService.attachments(t.id, null) : []),
     dependsOn: (t: Task, _: unknown, ctx: Ctx) => tasksByIds(ctx, t.dependsOnIds),
@@ -673,6 +678,13 @@ export const resolvers = {
   AttestedCheck: {
     status: (c: AttestedCheck) => c.status.toUpperCase(),
     source: (c: AttestedCheck) => c.source.toUpperCase(),
+    trigger: (c: AttestedCheck) => c.trigger.toUpperCase(),
+    queuePosition: (c: AttestedCheck) => (c.status === 'queued' ? attestedChecks.queuePosition(c) : null),
+    requestedBy: async (c: AttestedCheck, _: unknown, ctx: Ctx) => (c.requestedByUserId ? ((await loadersOf(ctx).user(c.requestedByUserId)) ?? null) : null),
+    requestedBySession: async (c: AttestedCheck, _: unknown, ctx: Ctx) => (c.requestedBySessionId ? ((await loadersOf(ctx).session(c.requestedBySessionId)) ?? null) : null),
+    cancelledBy: async (c: AttestedCheck, _: unknown, ctx: Ctx) => (c.cancelledByUserId ? ((await loadersOf(ctx).user(c.cancelledByUserId)) ?? null) : null),
+    task: async (c: AttestedCheck, _: unknown, ctx: Ctx) => (c.taskId ? ((await loadersOf(ctx).task(c.taskId)) ?? null) : null),
+    pullRequest: (c: AttestedCheck) => (c.pullRequestId ? trackedPullRequestService.get(c.pullRequestId).catch(() => null) : null),
   },
   TrackedPullRequest: {
     attestedCheck: async (pr: TrackedPullRequest, _: unknown, ctx: Ctx) => (await loadersOf(ctx).attestedCheck(pr.id)) ?? null,
@@ -1857,6 +1869,16 @@ export const resolvers = {
       await requireProject(ctx, args.projectId, 'admin');
       const { projectId, rules, ...opts } = args;
       return deliveryPolicyService.set(projectId, rules, requireUser(ctx).id, opts);
+    },
+    runTaskCheck: async (_: unknown, args: { taskId: string; rerun?: boolean | null }, ctx: Ctx) => {
+      const task = await taskService.get(args.taskId);
+      await requireProject(ctx, task.projectId, 'member');
+      return taskChecks.run(task.id, requireUser(ctx).id, Boolean(args.rerun));
+    },
+    cancelTaskCheck: async (_: unknown, args: { taskId: string; id: string }, ctx: Ctx) => {
+      const task = await taskService.get(args.taskId);
+      await requireProject(ctx, task.projectId, 'member');
+      return taskChecks.cancel(task.id, args.id, requireUser(ctx).id);
     },
     blockAutoMerge: async (_: unknown, args: { pullRequestId: string; reason?: string | null }, ctx: Ctx) => {
       const pr = await trackedPullRequestService.get(args.pullRequestId);

@@ -131,6 +131,8 @@ export function createLoaders() {
     taskDeliveryLink: createBatcher<string, DeliveryTaskLink>((ids) => deliveryQualityRepository.linksOfTasks(ids)),
     /** Dernier contrôle attesté d'une PR suivie (page des PR : une centaine par relevé). */
     attestedCheck: createBatcher<string, AttestedCheck>((ids) => attestedCheckRepository.latestForPullRequests(ids)),
+    /** Dernier contrôle d'une tâche (sidebar, listes). */
+    taskLatestCheck: createBatcher<string, AttestedCheck>((ids) => attestedCheckRepository.latestForTasks(ids)),
     /** Niveau de risque d'une PR suivie (politique de livraison). */
     pullRequestRisk: createBatcher<string, PullRequestRisk>((ids) => riskService.getMany(ids)),
     /** Dernière décision de la politique de livraison pour une PR suivie. */
