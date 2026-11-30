@@ -994,6 +994,8 @@ export default function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
   const [menuFor, setMenuFor] = useState<string | null>(null);
   // Projets où l'on a demandé à voir les sessions des autres malgré le filtre « les miennes ».
   const [othersShown, setOthersShown] = useState<Set<string>>(new Set());
+  // Projets où l'on a déplié les tâches sans activité (sessions encore ouvertes, mais rien n'y est attendu).
+  const [restingShown, setRestingShown] = useState<Set<string>>(new Set());
   const explorerRef = useRef<HTMLDivElement>(null);
   const userId = user?.id ?? null;
 
@@ -1197,7 +1199,16 @@ export default function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
                 const taskParticipates = (head: Workspace) => [head, ...siblingsOf(head)].some((ws) => participates(ws.session!, userId));
                 const visibleTasks = taskHeads.filter((ws) => sidebarTaskVisible(ws, prOfWs(ws), { siblings: siblingsOf(ws), current: taskCurrent(ws) }));
                 const shownTasks = (othersVisible ? visibleTasks : visibleTasks.filter((ws) => taskParticipates(ws) || taskCurrent(ws))).sort((a, b) => taskCardRank(a, prOfWs(a), siblingsOf(a)) - taskCardRank(b, prOfWs(b), siblingsOf(b)));
-                const restingTasks = taskHeads.length - visibleTasks.length;
+                // Tâches sans activité : leur dossier a encore une session ouverte, mais rien n'y est attendu (terminée,
+                // annulée, en attente d'une date, à faire sans PR). Repliées par défaut, dépliables sur place.
+                const restingList = taskHeads.filter((ws) => !visibleTasks.includes(ws)).sort((a, b) => taskCardRank(a, prOfWs(a), siblingsOf(a)) - taskCardRank(b, prOfWs(b), siblingsOf(b)));
+                const restingTasks = restingList.length;
+                const restingOpen = restingShown.has(p.id);
+                const toggleResting = () => setRestingShown((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(p.id)) next.delete(p.id); else next.add(p.id);
+                  return next;
+                });
                 const hiddenTaskOthers = visibleTasks.length - shownTasks.length;
                 // Sessions sans tâche (et le dossier principal) : à plat pour la personne, sous leur planification, ou rangées
                 // par personne ou agent sous une ligne repliable. Avec « les miennes », ces groupes sont cachés (comptés), sauf
@@ -1244,10 +1255,19 @@ export default function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
                       </button>
                     )}
                     {restingTasks > 0 && (
-                      <Link to={`/projects/${p.id}/tasks`} className="wb-row wb-empty wb-empty-link" style={{ paddingLeft: 8 }} title="Tâches au repos (en attente d'une date, terminées ou annulées) : dans la page Tâches">
-                        + {restingTasks} tâche{restingTasks > 1 ? 's' : ''} au repos
-                      </Link>
+                      <button
+                        type="button"
+                        className="wb-row wb-empty wb-row-btn"
+                        style={{ paddingLeft: 8 }}
+                        aria-expanded={restingOpen}
+                        title="Tâches dont une session est encore ouverte mais où rien n'est attendu : terminées, annulées, en attente d'une date ou à faire sans pull request. Archivez leurs sessions pour les retirer de la sidebar."
+                        onClick={toggleResting}
+                      >
+                        <i className={`bi ${restingOpen ? 'bi-chevron-down' : 'bi-chevron-right'} me-1`} />
+                        {restingOpen ? 'Masquer' : 'Afficher'} {restingTasks} tâche{restingTasks > 1 ? 's' : ''} sans activité
+                      </button>
                     )}
+                    {restingOpen && restingList.map((ws) => card(ws, undefined, { taskMode: true, siblings: siblingsOf(ws) }))}
                     {taskHeads.length > 0 && hasSessionRows && (
                       <div className="wb-group-title" title="Sessions sans tâche : elles n'ont rien modifié (questions, analyses, planifications en lecture) ; au premier fichier modifié, une tâche est créée">
                         <i className="bi bi-chat-dots" /> Sessions
