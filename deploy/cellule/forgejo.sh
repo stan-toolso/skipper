@@ -7,8 +7,9 @@
 #
 # Première installation : rôle et base PostgreSQL `forgejo` (mot de passe dans /etc/skipper/forgejo.env), configuration
 # /var/lib/forgejo/conf/app.ini (depuis templates/forgejo-app.ini), compte administrateur `skipper-admin` et son jeton,
-# puis les variables FORGEJO_* ajoutées au .env de Skipper (jamais affichées). Ensuite : `systemctl restart skipper`
-# (ou deploy.sh), puis le bloc nginx.
+# puis les variables FORGEJO_* ajoutées au .env de Skipper (jamais affichées), ou mises en attente pour install-skipper.sh
+# quand le .env n'existe pas encore. Lancé d'office par bootstrap.sh (sauf --no-forgejo). Sur une cellule déjà
+# installée : ensuite deploy.sh --force, et le bloc nginx s'il manque.
 set -euo pipefail
 
 URL=""
@@ -107,18 +108,30 @@ if ! fj admin user list --admin 2>/dev/null | awk '{print $2}' | grep -qx skippe
   fj admin user create --admin --username skipper-admin --email skipper-admin@localhost --random-password --must-change-password=false > /dev/null
   log "compte administrateur skipper-admin créé"
 fi
-if [[ -f "$SKIPPER_ENV" ]] && ! grep -q '^FORGEJO_TOKEN=' "$SKIPPER_ENV"; then
-  TOKEN="$(fj admin user generate-access-token --username skipper-admin --token-name "skipper-$(date +%Y%m%d%H%M)" --scopes all --raw | tail -1)"
-  [[ "$TOKEN" =~ ^[0-9a-f]{40}$ ]] || { echo "Jeton administrateur inattendu" >&2; exit 1; }
-  {
-    echo ""
-    echo "# Forgejo (deploy/cellule/forgejo.sh)"
-    echo "FORGEJO_URL=${URL}"
-    echo "FORGEJO_INTERNAL_URL=http://127.0.0.1:${PORT}"
-    echo "FORGEJO_TOKEN=${TOKEN}"
-    echo "FORGEJO_WEBHOOK_SECRET=$(openssl rand -hex 32)"
-    echo "FORGEJO_CLI=docker exec ${NAME} forgejo"
-  } >> "$SKIPPER_ENV"
-  log "variables FORGEJO_* ajoutées à $SKIPPER_ENV : redémarrer Skipper pour les prendre en compte"
+# Variables de Skipper : ajoutées à son .env ; s'il n'existe pas encore (forgejo.sh lancé par bootstrap.sh, avant
+# install-skipper.sh), mises en attente dans PENDING_ENV, que install-skipper.sh reprend dans le .env puis supprime.
+PENDING_ENV="$(dirname "$(dirname "$SKIPPER_ENV")")/.forgejo-pending.env"
+write_vars() {
+  local token
+  token="$(fj admin user generate-access-token --username skipper-admin --token-name "skipper-$(date +%Y%m%d%H%M%S)" --scopes all --raw | tail -1)"
+  [[ "$token" =~ ^[0-9a-f]{40}$ ]] || { echo "Jeton administrateur inattendu" >&2; exit 1; }
+  echo ""
+  echo "# Forgejo (deploy/cellule/forgejo.sh)"
+  echo "FORGEJO_URL=${URL}"
+  echo "FORGEJO_INTERNAL_URL=http://127.0.0.1:${PORT}"
+  echo "FORGEJO_TOKEN=${token}"
+  echo "FORGEJO_WEBHOOK_SECRET=$(openssl rand -hex 32)"
+  echo "FORGEJO_CLI=docker exec ${NAME} forgejo"
+}
+if [[ -f "$SKIPPER_ENV" ]]; then
+  if ! grep -q '^FORGEJO_TOKEN=' "$SKIPPER_ENV"; then
+    write_vars >> "$SKIPPER_ENV"
+    log "variables FORGEJO_* ajoutées à $SKIPPER_ENV : redémarrer Skipper pour les prendre en compte (deploy.sh --force)"
+  fi
+  rm -f "$PENDING_ENV"
+elif [[ ! -f "$PENDING_ENV" ]] && [[ -d "$(dirname "$PENDING_ENV")" ]]; then
+  (umask 077; write_vars > "$PENDING_ENV")
+  chown "$(stat -c %u:%g "$(dirname "$PENDING_ENV")")" "$PENDING_ENV"
+  log "variables FORGEJO_* mises en attente dans $PENDING_ENV : install-skipper.sh les ajoutera au .env"
 fi
-log "terminé. Restent : bloc nginx « /forge/ » (templates/nginx-site.conf), puis nginx -t && systemctl reload nginx"
+log "terminé. Le bloc nginx « /forge/ » vient de templates/nginx-site.conf (site posé par bootstrap.sh ; à ajouter à la main sur un site plus ancien)"

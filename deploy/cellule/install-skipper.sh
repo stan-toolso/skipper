@@ -42,6 +42,12 @@ if [ ! -f "$APP/.env" ]; then
 else
   echo ".env existant conservé"
 fi
+# Variables de Forgejo mises en attente par forgejo.sh (lancé par bootstrap.sh avant que le .env existe).
+PENDING_FORGEJO=/home/skipper/.forgejo-pending.env
+if [ -f "$PENDING_FORGEJO" ]; then
+  if ! grep -q '^FORGEJO_TOKEN=' "$APP/.env"; then cat "$PENDING_FORGEJO" >> "$APP/.env"; echo "variables FORGEJO_* ajoutées au .env"; fi
+  rm -f "$PENDING_FORGEJO"
+fi
 if grep -q '^GOOGLE_CLIENT_ID=$' "$APP/.env" || grep -q '^GOOGLE_CLIENT_SECRET=$' "$APP/.env"; then
   echo "ATTENTION : GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET vides dans $APP/.env : la connexion des utilisateurs ne fonctionnera pas tant qu'ils ne sont pas renseignés (puis redéployer : deploy.sh --force)." >&2
 fi

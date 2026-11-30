@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Prépare une machine neuve (Ubuntu 24.04, Elastic Metal Scaleway) pour une cellule Skipper. À lancer en root, une fois :
-#   sudo ./bootstrap.sh --domain skipper.example.com [--hostname skipper-1] [--skip-certbot]
+#   sudo ./bootstrap.sh --domain skipper.example.com [--hostname skipper-1] [--skip-certbot] [--no-forgejo]
 # Idempotent : relançable sans dégât. Installe Node 22, Docker, PostgreSQL 17 + pgBackRest, nginx + certbot, pare-feu,
-# fail2ban, mises à jour automatiques, l'utilisateur `skipper`, le service systemd et le site nginx.
+# fail2ban, mises à jour automatiques, l'utilisateur `skipper`, le service systemd, le site nginx et la forge Forgejo des
+# dépôts hébergés (forgejo.sh, sauf --no-forgejo).
 # Ne touche pas aux données : la base est créée par postgres.sh, Skipper par install-skipper.sh (en tant que skipper).
 set -euo pipefail
 
 DOMAIN=""
 HOSTNAME_WANTED=""
 SKIP_CERTBOT=0
+WITH_FORGEJO=1
 CERTBOT_EMAIL=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -16,6 +18,7 @@ while [ $# -gt 0 ]; do
     --hostname) HOSTNAME_WANTED="$2"; shift 2 ;;
     --certbot-email) CERTBOT_EMAIL="$2"; shift 2 ;;
     --skip-certbot) SKIP_CERTBOT=1; shift ;;
+    --no-forgejo) WITH_FORGEJO=0; shift ;;
     -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
     *) echo "argument inconnu : $1" >&2; exit 2 ;;
   esac
@@ -116,6 +119,11 @@ chmod 750 /home/skipper
 
 step "Services systemd skipper@blue / skipper@green, upstream nginx, sudo restreint (démarrés par install-skipper.sh)"
 "$HERE/bluegreen-setup.sh"
+
+if [ "$WITH_FORGEJO" = 1 ]; then
+  step "Forgejo, forge des dépôts hébergés (https://$DOMAIN/forge)"
+  "$HERE/forgejo.sh" --url "https://$DOMAIN/forge" || echo "forgejo.sh a échoué (voir ci-dessus) : la cellule marche sans dépôts hébergés ; relancer « sudo $HERE/forgejo.sh --url https://$DOMAIN/forge »" >&2
+fi
 
 step "SSH : clés seulement, pas de root par mot de passe"
 cat > /etc/ssh/sshd_config.d/90-skipper.conf <<'CONF'

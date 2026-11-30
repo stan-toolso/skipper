@@ -2,16 +2,17 @@
 
 Une **cellule** est une machine qui porte un Skipper complet : backend, PostgreSQL, conteneurs des projets, nginx,
 sauvegardes. Une cellule par client ; la première est celle de Toolso (`skipper-1`, Elastic Metal EM-A116X-SSD,
-Scaleway fr-par-2, Ubuntu 24.04). Ces scripts sont idempotents : relançables sans dégât.
+Scaleway fr-par-2, Ubuntu 24.04), la deuxième `skipper-2` (même offre, skipper-2.toolso.io, cellule vierge du
+30/11/2026). Ces scripts sont idempotents : relançables sans dégât.
 
 | Script | Qui | Rôle |
 | --- | --- | --- |
-| `bootstrap.sh --domain …` | root, une fois | Paquets, Node 22, Docker durci, PostgreSQL 17 + pgBackRest, nginx + certbot, utilisateur `skipper`, services systemd (via `bluegreen-setup.sh`), pare-feu, fail2ban, mises à jour automatiques |
+| `bootstrap.sh --domain …` | root, une fois | Paquets, Node 22, Docker durci, PostgreSQL 17 + pgBackRest, nginx + certbot, utilisateur `skipper`, services systemd (via `bluegreen-setup.sh`), forge Forgejo des dépôts hébergés (via `forgejo.sh`, sauf `--no-forgejo`), pare-feu, fail2ban, mises à jour automatiques |
 | `bluegreen-setup.sh` | root | Bleu/vert : unité `skipper@.service` (blue 4101, green 4102), upstream nginx commuté `/etc/nginx/skipper-upstream.conf`, sudo restreint de `deploy.sh`. Appelé par `bootstrap.sh` ; une fois à la main sur une cellule installée avant |
 | `postgres.sh [--s3-…]` | root | Rôle et base `skipper`, réglages, sauvegardes pgBackRest chiffrées vers un bucket Object Storage ; écrit `/etc/skipper/db.env` |
 | `backup-files.sh --install --s3-…` | root | Sauvegarde restic quotidienne des workspaces, de la clé maîtresse, des pièces jointes et du `.env` |
 | `install-skipper.sh --domain …` | skipper | Clone, `.env`, dépendances, build, front, image du runner, démarrage |
-| `forgejo.sh --url https://<domaine>/forge` | root | Forge Forgejo des dépôts hébergés : base PostgreSQL `forgejo`, conteneur `forgejo` (127.0.0.1:3000), compte `skipper-admin`, variables `FORGEJO_*` ajoutées au `.env` ; puis bloc nginx `/forge/` et redémarrage de Skipper |
+| `forgejo.sh --url https://<domaine>/forge` | root | Forge Forgejo des dépôts hébergés : base PostgreSQL `forgejo`, conteneur `forgejo` (127.0.0.1:3000), compte `skipper-admin`, variables `FORGEJO_*` ajoutées au `.env` (ou mises en attente dans `/home/skipper/.forgejo-pending.env`, reprises par `install-skipper.sh`, quand le `.env` n'existe pas encore). Lancé par `bootstrap.sh` ; à la main sur une cellule installée avant, puis `deploy.sh --force` (et le bloc nginx `/forge/` s'il manque) |
 | `deploy.sh` | skipper | **Mise à jour sans interruption** : build dans le dossier de l'autre couleur, démarrage et vérification de la nouvelle instance, bascule de nginx, drainage de l'ancienne (front seul : publication sans rien redémarrer) |
 | `migrate-from-ec2.sh --old …` | skipper | Reprise des données de l'ancienne installation (base RDS, workspaces, secrets du `.env`) |
 
@@ -32,6 +33,11 @@ install -m 600 /dev/null /etc/skipper/s3.env && printf 'S3_BUCKET=skipper-sauveg
 cp -r /root/skipper-install/deploy/cellule /home/skipper/cellule-install && chown -R skipper:skipper /home/skipper/cellule-install
 sudo -iu skipper
 ~/cellule-install/install-skipper.sh --domain <domaine>       # ou avec --google-client-id/--google-client-secret ; long : nohup … &
+#    Depuis une session d'agent (ssh_run) : lancer avec « setsid nohup … & disown ». Sans setsid, le deploy.sh final
+#    d'install-skipper.sh meurt à la fermeture de la connexion (journal ~/deploy-logs vide, constaté sur skipper-2) :
+#    le relancer alors avec ~/skipper/deploy/cellule/deploy.sh --force --ref HEAD.
+#    Les secrets Google peuvent aussi être posés dans ~/skipper/.env (cloné d'abord, .env écrit depuis
+#    templates/env.example) avant install-skipper.sh, qui conserve un .env existant : rien sur la ligne de commande.
 # 3. Migration depuis une ancienne installation (fait pour skipper-1 le 30/10/2026 ; facultatif) : répétition, puis --freeze
 ~/skipper/deploy/cellule/migrate-from-ec2.sh --old skipper@skipper.toolso.io
 ```
