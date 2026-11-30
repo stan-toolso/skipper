@@ -2,13 +2,13 @@ import { useQuery } from '@apollo/client';
 import { Alert, Spinner } from 'react-bootstrap';
 import { useParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
-import CockpitBoard, { CustomizeButton } from '../cockpit/CockpitBoard';
-import type { CockpitContext } from '../cockpit/registry';
-import { useCockpit } from '../cockpit/useCockpit';
+import BoardView, { CustomizeButton } from '../board/BoardView';
+import type { BoardContext } from '../board/registry';
+import { useBoard } from '../board/useBoard';
 import GoneNotice from '../components/GoneNotice';
 import { ProjectPageLoading } from '../components/PageLoading';
 import ProjectHeader from '../components/ProjectHeader';
-import { PROJECT_TABS, type ProjectPageInfo, type ProjectTabsSetting } from '../graphql/cockpit';
+import { PROJECT_TABS, type ProjectPageInfo, type ProjectTabsSetting } from '../graphql/board';
 import { PROJECT_DASHBOARD, type ProjectDashboard } from '../graphql/dashboard';
 import type { Project } from '../graphql/operations';
 import { isGoneError } from '../lib/gone';
@@ -40,30 +40,30 @@ export default function ProjectCustomPage() {
   const page = tabsData?.project?.pages.find((p) => p.slug === slug) ?? null;
   useTabTitle(page ? `${page.title} · ${project?.name ?? ''}` : project?.name);
   useGitTarget(project?.gitUrl ? { projectId: project.id, worksessionId: null, label: project.name } : null);
-  const cockpit = useCockpit(project && page ? `project:${project.id}:page:${slug}` : null);
+  const board = useBoard(project && page ? `project:${project.id}:page:${slug}` : null);
 
   if (loading && !data) return <ProjectPageLoading id={id} />;
   if (isGoneError(error) || (!error && !project)) return <GoneNotice what="Ce projet" />;
   if (error && !data) return <Alert variant="danger">Erreur : {error.message}</Alert>;
   if (!project || !d) return <Alert variant="warning">Projet introuvable.</Alert>;
   const canWrite = project.myRole === 'ADMIN' || project.myRole === 'MEMBER';
-  const ctx: CockpitContext = { kind: 'project', viewer: user, showCostTile, home: null, project: { project, d, canWrite }, refetch: ['ProjectDashboard'] };
+  const ctx: BoardContext = { kind: 'project', viewer: user, showCostTile, home: null, project: { project, d, canWrite }, refetch: ['ProjectDashboard'] };
 
   return (
     <>
-      <ProjectHeader project={project} active={`page:${slug}`} actions={canWrite ? <CustomizeButton cockpit={cockpit} /> : undefined} />
+      <ProjectHeader project={project} active={`page:${slug}`} actions={canWrite ? <CustomizeButton board={board} /> : undefined} />
       {tabsData && !page ? (
         <Alert variant="warning">Cette page n’existe pas (ou plus) dans ce projet.</Alert>
-      ) : cockpit.layout ? (
+      ) : board.layout ? (
         <>
-          {cockpit.layout.blocks.length === 0 && !cockpit.editing && (
+          {board.layout.blocks.length === 0 && !board.editing && (
             <div className="text-secondary small mb-3">
-              Page vide pour l’instant{canWrite ? ' : « Personnaliser » pour y placer des blocs natifs ou des artefacts, ou demandez-le à un agent (outil cockpit, portée ' : ''}
+              Page vide pour l’instant{canWrite ? ' : « Personnaliser » pour y placer des blocs natifs ou des artefacts, ou demandez-le à un agent (outil board, portée ' : ''}
               {canWrite && <code>page:{slug}</code>}
               {canWrite ? ').' : '.'}
             </div>
           )}
-          <CockpitBoard cockpit={cockpit} ctx={ctx} scopeLabel={`la page « ${page?.title ?? slug} »`} />
+          <BoardView board={board} ctx={ctx} scopeLabel={`la page « ${page?.title ?? slug} »`} />
         </>
       ) : (
         <div className="text-secondary small"><Spinner animation="border" size="sm" /> Agencement…</div>

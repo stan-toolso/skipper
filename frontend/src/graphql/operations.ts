@@ -451,6 +451,8 @@ export interface Task {
   startedAt: string | null;
   /** Passage en annulée, null hors de ce statut. */
   cancelledAt: string | null;
+  /** Créée d'office par Skipper au premier fichier modifié dans un dossier sans tâche (titre provisoire ; « Ce n'est pas une tâche » l'annule). */
+  autoCreated: boolean;
   customFields: TaskField[];
   assignee: TaskPerson | null;
   reporter: TaskPerson | null;
@@ -1716,6 +1718,10 @@ export const SIDEBAR = gql`
             title
             status
             statusTag
+            stateLabel
+            stateAttention
+            autoCreated
+            waitingSince
           }
         }
       }
@@ -1908,6 +1914,7 @@ export const TASK_FIELDS = gql`
     state
     stateLabel
     stateAttention
+    autoCreated
     statusTag
     tags
     priority
@@ -2046,6 +2053,16 @@ export const MOVE_TASK = gql`
 export const DELETE_TASK = gql`
   mutation DeleteTask($id: ID!) {
     deleteTask(id: $id)
+  }
+`;
+
+/** « Ce n'est pas une tâche » : annule une tâche créée d'office par Skipper et détache son dossier de travail. */
+export const DISMISS_AUTO_TASK = gql`
+  ${TASK_FIELDS}
+  mutation DismissAutoTask($id: ID!) {
+    dismissAutoTask(id: $id) {
+      ...TaskFields
+    }
   }
 `;
 

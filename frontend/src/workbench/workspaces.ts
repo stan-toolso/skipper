@@ -11,8 +11,16 @@ import type { ProjectRole, SessionActivity, SessionStatus, TerminalStatus } from
 export interface SidebarTask {
   id: string;
   title: string;
+  /** Catégorie du statut (TODO, IN_PROGRESS, DONE, CANCELLED). */
   status: string;
   statusTag?: string | null;
+  /** Libellé du statut dans le projet (« À valider »…) et s'il attend une personne. */
+  stateLabel?: string | null;
+  stateAttention?: boolean | null;
+  /** Créée d'office par Skipper au premier fichier modifié (titre provisoire). */
+  autoCreated?: boolean | null;
+  /** « En attente » (réveil daté, agent qui a dit ce qu'il attend) : pas dans la sidebar tant qu'une session ne tourne pas. */
+  waitingSince?: string | null;
 }
 
 /** Dossier de travail d'une session (sa work session) : branche, présence sur le disque, tâche. */
@@ -201,13 +209,19 @@ export interface SidebarProject {
 }
 
 export interface Workspace {
-  /** Clé de l'onglet : /sessions/:id (dossier d'une session) ou /projects/:id/files (checkout principal). */
+  /**
+   * Clé de l'onglet : /tasks/:id quand le dossier est celui d'une tâche (une tâche = une branche = une PR : tout ce
+   * qui s'y fait vit dans l'onglet de la tâche), /sessions/:id (dossier d'une session sans tâche) ou
+   * /projects/:id/files (checkout principal).
+   */
   key: string;
+  /** Chemin de la page de la session du dossier (/sessions/:id), base de ses fichiers et de son navigateur ; primary : /projects/:id/files. */
+  sessionPath: string;
   projectId: string;
   projectName: string;
   /** Identifiant technique du dossier (work session), pour les requêtes git et fichiers ; null : checkout principal. */
   worksessionId: string | null;
-  /** Session : son nom ; primary : branche du projet. */
+  /** Tâche : son titre ; session sans tâche : son nom ; primary : branche du projet. */
   name: string;
   branch: string;
   /** La session dont c'est le dossier ; null pour le checkout principal. */
@@ -224,13 +238,14 @@ export interface Workspace {
 
 export type WorkspaceState = 'ask' | 'busy' | 'idle' | null;
 
-/** Clé de l'onglet du dossier principal d'un projet, ou du dossier d'une session (sa page). */
+/** Clé de l'onglet du dossier principal d'un projet, du dossier d'une session sans tâche (sa page), ou du dossier d'une tâche (sa fiche). */
 export const primaryKey = (projectId: string) => `/projects/${projectId}/files`;
 export const sessionKey = (sessionId: string) => `/sessions/${sessionId}`;
-/** Explorateur de fichiers d'un dossier. */
-export const filesKey = (ws: Pick<Workspace, 'key' | 'primary'>) => (ws.primary ? ws.key : `${ws.key}/files`);
+export const taskKey = (taskId: string) => `/tasks/${taskId}`;
+/** Explorateur de fichiers d'un dossier (celui de sa session : /sessions/:id/files). */
+export const filesKey = (ws: Pick<Workspace, 'sessionPath' | 'primary'>) => (ws.primary ? ws.sessionPath : `${ws.sessionPath}/files`);
 
-/** Titre de l'onglet d'un dossier : « Nom de la session · Projet » (ou « main · Projet » pour le checkout principal). */
+/** Titre de l'onglet d'un dossier : « Titre de la tâche · Projet », « Nom de la session · Projet » (ou « main · Projet » pour le checkout principal). */
 export const workspaceTitle = (ws: Pick<Workspace, 'name' | 'projectName'>) => `${ws.name} · ${ws.projectName}`;
 
 /** État résumé d'un dossier d'après ses sessions : une demande en attente, un agent au travail, une session ouverte. */
@@ -374,6 +389,9 @@ export class WorkspaceIndex {
       const terminalsOf = new Map<string, SidebarTerminal[]>();
       for (const t of p.terminals) if (t.worksession) terminalsOf.set(t.worksession.id, [...(terminalsOf.get(t.worksession.id) ?? []), t]);
       const seen = new Set<string>();
+      // Une tâche n'a qu'un onglet : le premier dossier de la tâche (la session la plus récente) porte sa clé ; un
+      // second dossier actif de la même tâche (données anciennes, sous-agent sur sa propre branche) garde celle de sa session.
+      const taskKeys = new Set<string>();
       const primarySessions: SidebarSession[] = [];
       const hosts = reviewHosts(p.sessions);
       const reviewsOf = new Map<string, SidebarSession[]>();
@@ -387,12 +405,15 @@ export class WorkspaceIndex {
         }
         const first = !seen.has(w.id);
         seen.add(w.id);
+        const ownsTask = Boolean(w.task) && !taskKeys.has(w.task!.id);
+        if (ownsTask) taskKeys.add(w.task!.id);
         list.push({
-          key: sessionKey(s.id),
+          key: ownsTask ? taskKey(w.task!.id) : sessionKey(s.id),
+          sessionPath: sessionKey(s.id),
           projectId: p.id,
           projectName: p.name,
           worksessionId: w.id,
-          name: s.name,
+          name: w.task?.title ?? s.name,
           branch: w.branch,
           session: s,
           primary: false,
@@ -405,6 +426,7 @@ export class WorkspaceIndex {
       }
       const primary: Workspace = {
         key: primaryKey(p.id),
+        sessionPath: primaryKey(p.id),
         projectId: p.id,
         projectName: p.name,
         worksessionId: null,
@@ -425,6 +447,7 @@ export class WorkspaceIndex {
         this.byKey.set(ws.key, ws);
         for (const s of [...ws.sessions, ...ws.reviews]) this.owners.set(`/sessions/${s.id}`, ws.key);
         for (const t of ws.terminals) this.owners.set(`/terminals/${t.id}`, ws.key);
+        if (ws.task && ws.key === taskKey(ws.task.id)) this.owners.set(ws.key, ws.key);
       }
       // Un sous-agent (session lancée par l'agent d'une autre session) s'ouvre dans l'onglet de sa session racine, où la
       // sous-barre le montre sous elle, plutôt que dans un onglet à part pour son propre dossier : ses pages (fichiers,
@@ -454,10 +477,12 @@ export class WorkspaceIndex {
     return [...this.byKey.values()];
   }
 
-  /** Clé du dossier auquel appartient un chemin (fichiers, session, navigateur, page publiée, fil d'un sous-agent, terminal), ou null. */
+  /** Clé du dossier auquel appartient un chemin (fiche de tâche, fichiers, session, navigateur, page publiée, fil d'un sous-agent, terminal), ou null. */
   keyOf(pathname: string): string | null {
     const files = pathname.match(/^(\/projects\/[^/]+\/files)(?:\/|$)/);
     if (files) return this.byKey.has(files[1]) ? files[1] : null;
+    const task = pathname.match(/^(\/tasks\/[^/]+)$/);
+    if (task) return this.owners.get(task[1]) ?? null;
     const session = pathname.match(/^(\/sessions\/[^/]+)(?:\/browser|\/pages\/[^/]+|\/subagents\/[^/]+|\/files(?:\/.*)?)?$/);
     if (session) return this.owners.get(session[1]) ?? null;
     const terminal = pathname.match(/^(\/terminals\/[^/]+)$/);
@@ -467,6 +492,65 @@ export class WorkspaceIndex {
 }
 
 export const EMPTY_INDEX = new WorkspaceIndex([]);
+
+/** Étape de la PR suivie d'un dossier, telle que la sidebar la reçoit. */
+export type SidebarPrStage = 'PENDING' | 'DRAFT' | 'TO_MERGE' | 'MERGED' | 'CANCELLED';
+
+/** Sessions d'un dossier de tâche et de ses éventuels autres dossiers actifs (même tâche) : l'état de la carte en découle. */
+const sessionsOfTask = (ws: Pick<Workspace, 'sessions'>, siblings: Pick<Workspace, 'sessions'>[]) => [...ws.sessions, ...siblings.flatMap((w) => w.sessions)];
+
+/**
+ * Une tâche figure dans la sidebar tant qu'elle est en cours ou qu'elle attend une intervention : une de ses sessions
+ * tourne ou attend une réponse ; elle est en cours sans date de réveil (au travail, ou agent arrêté : à traiter) ;
+ * sa pull request attend (en préparation, brouillon, à fusionner) et elle n'est pas annulée. Une tâche à faire, en
+ * attente d'une date, terminée et fusionnée, ou annulée, n'y est plus (elle reste dans la page Tâches). La tâche de la
+ * page affichée reste visible.
+ */
+export function sidebarTaskVisible(ws: Pick<Workspace, 'task' | 'sessions'>, pr: { stage: SidebarPrStage } | null | undefined, opts: { siblings?: Pick<Workspace, 'sessions'>[]; current?: boolean } = {}): boolean {
+  const task = ws.task;
+  if (!task) return false;
+  if (opts.current) return true;
+  const sessions = sessionsOfTask(ws, opts.siblings ?? []);
+  if (sessions.some((s) => s.pendingRequestCount > 0 || s.status === 'RUNNING' || s.status === 'QUEUED' || s.status === 'PENDING')) return true;
+  if (task.status === 'CANCELLED') return false;
+  if (task.status === 'IN_PROGRESS' && !task.waitingSince) return true;
+  return Boolean(pr && (pr.stage === 'PENDING' || pr.stage === 'DRAFT' || pr.stage === 'TO_MERGE'));
+}
+
+/** Ton de l'état d'une tâche dans la sidebar (couleur de son icône carrée et de sa pastille). */
+export type TaskTone = 'attention' | 'working' | 'waiting' | 'todo' | 'done' | 'cancelled';
+
+/**
+ * État d'une tâche tel que l'affiche sa carte dans la sidebar : une icône carrée (jamais ronde, pour ne pas la
+ * confondre avec le point d'une session), un ton et un libellé toujours écrit (statut du projet, puis étiquette d'état).
+ * Une tâche terminée sur laquelle un agent travaille encore est « reprise ».
+ */
+export function taskCardStatus(
+  task: Pick<SidebarTask, 'status' | 'statusTag' | 'stateLabel' | 'stateAttention' | 'waitingSince'>,
+  working = false,
+): { tone: TaskTone; icon: string; label: string; tag: string | null } {
+  const tag = task.statusTag?.trim() || null;
+  const named = (fallback: string) => task.stateLabel?.trim() || fallback;
+  if (task.status === 'DONE' && working) return { tone: 'working', icon: 'bi-square-half', label: 'Reprise', tag };
+  if (task.status === 'DONE') return { tone: 'done', icon: 'bi-check-square-fill', label: named('Terminée'), tag };
+  if (task.status === 'CANCELLED') return { tone: 'cancelled', icon: 'bi-x-square', label: named('Annulée'), tag };
+  if (task.stateAttention) return { tone: 'attention', icon: 'bi-exclamation-square-fill', label: named('À valider'), tag };
+  if (task.waitingSince && !working) return { tone: 'waiting', icon: 'bi-hourglass-split', label: 'En attente', tag };
+  if (task.status === 'IN_PROGRESS') return { tone: 'working', icon: 'bi-square-half', label: named('En cours'), tag };
+  return { tone: 'todo', icon: 'bi-square', label: named('À faire'), tag };
+}
+
+/**
+ * Rang d'une tâche dans la sidebar, par ce qui est attendu : 0 a besoin de vous (demande en attente), 1 au travail,
+ * 2 à valider (statut qui attend une personne, PR à fusionner), 3 le reste (au repos, agent arrêté, en file).
+ */
+export function taskCardRank(ws: Pick<Workspace, 'task' | 'sessions'>, pr: { stage: SidebarPrStage } | null | undefined, siblings: Pick<Workspace, 'sessions'>[] = []): number {
+  const sessions = sessionsOfTask(ws, siblings);
+  if (sessions.some((s) => s.pendingRequestCount > 0)) return 0;
+  if (sessions.some((s) => s.status === 'RUNNING' && s.activity === 'BUSY')) return 1;
+  if (ws.task?.stateAttention || pr?.stage === 'TO_MERGE') return 2;
+  return 3;
+}
 
 /** Identifiants (UUID) présents dans des chemins d'onglets, par type, pour la sidebar d'un super administrateur. */
 export function openItemsOf(paths: string[]): { projectIds: string[]; sessionIds: string[]; terminalIds: string[]; taskIds: string[] } {

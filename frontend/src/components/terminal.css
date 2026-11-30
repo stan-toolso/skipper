@@ -610,3 +610,12 @@ div.cc-chat-text:not(.cc-md) { white-space: pre-wrap; overflow-wrap: anywhere; }
 .cc-event-card-status.done { color: var(--cc-green); }
 .cc-event-card-status.cancelled { color: var(--cc-dimmer); }
 .cc-event-card-priority.urgent, .cc-event-card-priority.high { color: var(--cc-red); }
+
+/* Carte « Tâche créée pour cette branche » (tâche créée d'office au premier fichier modifié). */
+.cc-auto-task { gap: 4px; }
+.cc-auto-task .cc-event-card-title { color: var(--cc-fg); text-decoration: none; font-weight: 500; }
+.cc-auto-task .cc-event-card-title:hover { text-decoration: underline; text-underline-offset: 2px; }
+.cc-auto-task.cancelled .cc-event-card-title { text-decoration: line-through; color: var(--cc-dim); }
+.cc-auto-task .cc-event-card-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.cc-auto-task-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.cc-auto-task-actions .cc-btn { text-decoration: none; }

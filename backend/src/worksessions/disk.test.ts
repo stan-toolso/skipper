@@ -28,7 +28,7 @@ vi.mock('./repository.js', () => ({
     findByBranch: async (_: string, branch: string) => m.records.find((w) => w.branch === branch && !w.archivedAt) ?? null,
     create: async (projectId: string, name: string, branch: string) => {
       m.created.push({ name, branch });
-      return { id: 'new', projectId, name, branch, label: null, taskId: null, archivedAt: null, createdAt: new Date() };
+      return { id: 'new', projectId, name, branch, label: null, taskId: null, autoTaskOptOutAt: null, archivedAt: null, createdAt: new Date() };
     },
   },
 }));
@@ -70,7 +70,7 @@ const addWorksession = (name: string, opts: { registered?: boolean; archived?: b
   git(main, 'worktree', 'add', '-q', '-b', name, dir, 'origin/main');
   configure(dir);
   if (opts.registered !== false) {
-    m.records.push({ id: `ws-${++seq}`, projectId: 'p', name, branch: name, label: null, taskId: null, archivedAt: opts.archived ? new Date() : null, createdAt: new Date() });
+    m.records.push({ id: `ws-${++seq}`, projectId: 'p', name, branch: name, label: null, taskId: null, autoTaskOptOutAt: null, archivedAt: opts.archived ? new Date() : null, createdAt: new Date() });
   }
   return dir;
 };
@@ -154,7 +154,7 @@ describe('dossiers de travail sur disque', () => {
 
     await worksessionDisk.deleteOrphan('p', 'dossier-perdu');
     await expect(stat(path.join(wsRoot, 'dossier-perdu'))).rejects.toThrow();
-    m.records.push({ id: 'x', projectId: 'p', name: 'a-la-main', branch: 'a-la-main', label: null, taskId: null, archivedAt: null, createdAt: new Date() });
+    m.records.push({ id: 'x', projectId: 'p', name: 'a-la-main', branch: 'a-la-main', label: null, taskId: null, autoTaskOptOutAt: null, archivedAt: null, createdAt: new Date() });
     await expect(worksessionDisk.deleteOrphan('p', 'a-la-main')).rejects.toThrow(/déjà celui d'une work session/);
   });
 
@@ -172,7 +172,7 @@ describe('dossiers de travail sur disque', () => {
 });
 
 describe('règle de nettoyage', () => {
-  const ws: Worksession = { id: 'w', projectId: 'p', name: 'n', branch: 'n', label: null, taskId: null, archivedAt: null, createdAt: new Date() };
+  const ws: Worksession = { id: 'w', projectId: 'p', name: 'n', branch: 'n', label: null, taskId: null, autoTaskOptOutAt: null, archivedAt: null, createdAt: new Date() };
   const base = { worksession: ws, exists: true, aheadCount: 0, unpushedCount: null, changes: 0, prMerged: false, taskStatus: null, activity: null };
   it('accepte un dossier sans commits propres ni session, ou dont la tâche est terminée', () => {
     expect(assessCleanup(base)).toBeNull();

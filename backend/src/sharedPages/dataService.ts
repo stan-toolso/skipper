@@ -172,7 +172,7 @@ async function launchAgentSource(page: SharedPage, project: Project, source: Dat
 }
 
 async function refreshOne(page: SharedPage, project: Project | null, source: DataSource, trigger: RefreshTrigger, memberOk: boolean, opts: RefreshOptions): Promise<void> {
-  // Source graphql : vivante, exécutée à la lecture aux droits de la personne qui regarde (cockpit/liveSources.ts) ; rien à rafraîchir.
+  // Source graphql : vivante, exécutée à la lecture aux droits de la personne qui regarde (board/liveSources.ts) ; rien à rafraîchir.
   if (source.kind === 'graphql') return;
   // Source agent : écrite par une session (pages.set_data) ; lancée seulement par le planificateur ou le bouton Rafraîchir.
   if (source.kind === 'agent' && !opts.agents) return;
@@ -264,7 +264,7 @@ export const artifactDataService = {
     if (!allowed) throw new AppError("Seules une session du propriétaire de l'artefact ou la session lancée pour cette source peuvent écrire ses données");
     assertDataSize(data);
     await dataSourceRepository.saveAgentData(source.id, data, countRows(data));
-    // Date des données de l'artefact : les cadres (page, tuiles du cockpit) se rechargent sur elle.
+    // Date des données de l'artefact : les cadres (page, tuiles des tableaux de bord) se rechargent sur elle.
     await sharedPageRepository.markDataRefreshed(page.id);
     log.info(`[artifacts] ${page.title} · ${source.name} écrite par la session ${session.id}`);
     await alertService.evaluate(page, [source.name]);

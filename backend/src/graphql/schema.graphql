@@ -493,6 +493,10 @@ type Task {
   startedAt: DateTime
   "Passage en annulée, null hors de ce statut."
   cancelledAt: DateTime
+  "Créée d'office par Skipper au premier fichier modifié dans un dossier de travail sans tâche (une tâche = une branche = une pull request) : titre provisoire, à préciser ; « Ce n'est pas une tâche » (dismissAutoTask) l'annule et détache le dossier."
+  autoCreated: Boolean!
+  "Date de cette création d'office ; null pour une tâche créée par une personne ou un agent."
+  autoCreatedAt: DateTime
   "Tâche qualité : livraison à laquelle elle est rattachée (calculé ou corrigé à la main) ; null si aucune."
   qualityDelivery: DeliveryQualityTask
 }
@@ -3806,6 +3810,8 @@ type Mutation {
   markAllNotificationsRead(projectId: ID): Int!
   createTask(input: CreateTaskInput!): Task!
   updateTask(id: ID!, input: UpdateTaskInput!): Task!
+  "« Ce n'est pas une tâche » : annule une tâche créée d'office par Skipper (autoCreated), détache son dossier de travail et sa pull request en préparation ; le dossier ne recevra plus de tâche d'office (ses modifications restent). Membre du projet."
+  dismissAutoTask(id: ID!): Task!
   deleteTask(id: ID!): Boolean!
   "Déplace une tâche dans un autre projet (membre des deux) : sa session et sa branche en sont détachées, ses commentaires et son historique la suivent."
   moveTask(id: ID!, projectId: ID!): Task!
@@ -5083,10 +5089,10 @@ extend type Mutation {
   removeChromeBrowser(id: ID!): Boolean!
 }
 
-# ---- Cockpit configurable : agencements des tableaux de bord ------------------------------------------------------
+# ---- Tableaux de bord configurables : agencements des tableaux de bord ------------------------------------------------------
 
 "Paramètre d'un bloc natif (formulaire du mode « Personnaliser »)."
-type CockpitWidgetParam {
+type BoardWidgetParam {
   key: String!
   label: String!
   "int, bool, tags, select, text, markdown"
@@ -5094,17 +5100,17 @@ type CockpitWidgetParam {
   description: String
   min: Int
   max: Int
-  options: [CockpitWidgetOption!]
+  options: [BoardWidgetOption!]
   default: JSON
 }
 
-type CockpitWidgetOption {
+type BoardWidgetOption {
   value: String!
   label: String!
 }
 
 "Un bloc natif du catalogue."
-type CockpitWidget {
+type BoardWidget {
   key: String!
   label: String!
   description: String!
@@ -5114,11 +5120,11 @@ type CockpitWidget {
   regions: [String!]!
   "Un seul exemplaire par agencement."
   singleton: Boolean!
-  params: [CockpitWidgetParam!]!
+  params: [BoardWidgetParam!]!
 }
 
-"Agencement d'une portée du cockpit (accueil d'une personne, tableau de bord d'un projet…) : l'enregistré, sinon le défaut."
-type CockpitLayout {
+"Agencement d'une portée des tableaux de bord (accueil d'une personne, tableau de bord d'un projet…) : l'enregistré, sinon le défaut."
+type BoardLayout {
   "Clé canonique de la portée : home, project:<id>…"
   scope: String!
   "home, project, tasks, agent, page"
@@ -5135,15 +5141,15 @@ type CockpitLayout {
   updatedAt: DateTime
   updatedBy: User
   "Blocs natifs qu'on peut placer dans cette portée."
-  catalog: [CockpitWidget!]!
+  catalog: [BoardWidget!]!
   "Les artefacts épinglés dans l'agencement, vus par la personne connectée (viewable false : hors de portée pour elle)."
-  artifacts: [CockpitArtifact!]!
+  artifacts: [BoardArtifact!]!
   "Avertissements du dernier enregistrement (artefact non visible par l'équipe…)."
   warnings: [String!]!
 }
 
 "Un artefact épinglé dans un agencement, tel que la personne connectée le voit."
-type CockpitArtifact {
+type BoardArtifact {
   id: ID!
   "La personne connectée peut l'ouvrir."
   viewable: Boolean!
@@ -5164,7 +5170,7 @@ type CockpitArtifact {
   failingSources: Int!
 }
 
-type CockpitLayoutVersion {
+type BoardLayoutVersion {
   version: Int!
   layout: JSON!
   "Réinitialisation (la version garde le défaut du moment)."
@@ -5178,20 +5184,20 @@ type CockpitLayoutVersion {
 
 extend type Query {
   "L'agencement d'une portée (home, project:<id>) : celui enregistré, sinon le défaut, avec le catalogue des blocs."
-  cockpitLayout(scope: String!): CockpitLayout!
+  boardLayout(scope: String!): BoardLayout!
   "Versions d'un agencement, la plus récente d'abord."
-  cockpitLayoutHistory(scope: String!): [CockpitLayoutVersion!]!
+  boardLayoutHistory(scope: String!): [BoardLayoutVersion!]!
 }
 
 extend type Mutation {
   "Enregistre un agencement complet (nouvelle version)."
-  updateCockpitLayout(scope: String!, layout: JSON!, note: String): CockpitLayout!
+  updateBoardLayout(scope: String!, layout: JSON!, note: String): BoardLayout!
   "Revient à l'agencement par défaut (l'historique est conservé)."
-  resetCockpitLayout(scope: String!): CockpitLayout!
+  resetBoardLayout(scope: String!): BoardLayout!
   "Remet une ancienne version en tête (nouvelle version)."
-  restoreCockpitLayout(scope: String!, version: Int!): CockpitLayout!
+  restoreBoardLayout(scope: String!, version: Int!): BoardLayout!
   "Épingle un artefact dans une portée (bloc artefact en fin de région ; nouvelle version)."
-  pinArtifactToCockpit(scope: String!, artifactId: ID!, region: String, title: String): CockpitLayout!
+  pinArtifactToBoard(scope: String!, artifactId: ID!, region: String, title: String): BoardLayout!
   "Crée une page personnalisée du projet (onglet de plus, portée project:<id>:page:<slug>) ; membres et administrateurs."
   createProjectPage(projectId: ID!, title: String!, icon: String, slug: String): ProjectPage!
   updateProjectPage(id: ID!, title: String, icon: String, position: Int): ProjectPage!
@@ -5200,7 +5206,7 @@ extend type Mutation {
   updateProjectTabs(projectId: ID!, tabs: JSON!): Project!
 }
 
-"Page personnalisée d'un projet : un onglet de plus, dont le contenu est un agencement du cockpit."
+"Page personnalisée d'un projet : un onglet de plus, dont le contenu est un agencement de blocs."
 type ProjectPage {
   id: ID!
   projectId: ID!

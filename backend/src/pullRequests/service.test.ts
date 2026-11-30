@@ -528,6 +528,40 @@ describe('PR en préparation (refreshPending)', () => {
     expect(m.localCalls.at(-1)).toEqual(['w1', new Date('2026-10-02T10:00:00Z')]);
   });
 
+  it('demande la tâche du dossier au crochet (tâche créée d’office) et signale les modifications abandonnées', async () => {
+    const calls: Array<[string, string, number]> = [];
+    const abandoned: Array<[string, boolean]> = [];
+    trackedPullRequestService.setLocalWorkHooks({
+      taskForWork: async (_project, w, work) => {
+        calls.push([w.id, work.branch, work.changes]);
+        return { id: 'auto', projectId: 'p', title: 'Créée d’office', branch: null, status: 'in_progress' } as never;
+      },
+      workAbandoned: async (w, opts) => void abandoned.push([w.id, opts.openPullRequest]),
+    });
+    try {
+      m.worksessions.push(ws('w1', 'feat/a'));
+      m.local.w1 = { branch: 'feat/a', baseBranch: 'main', commits: 0, changes: 3 };
+      await trackedPullRequestService.sync('p', 'u1', { force: true });
+      expect(calls).toEqual([['w1', 'feat/a', 3]]);
+      expect(m.rows[0]).toMatchObject({ status: 'pending', taskId: 'auto', title: 'Créée d’office' });
+      // La PR en préparation connaît sa tâche : le crochet n'est pas rappelé tant qu'elle la garde.
+      await trackedPullRequestService.sync('p', 'u1', { force: true });
+      expect(calls).toHaveLength(1);
+      expect(abandoned).toEqual([]);
+      // Plus rien sur la branche : PR en préparation retirée, abandon signalé (sans PR ouverte).
+      m.local.w1 = { branch: 'feat/a', baseBranch: 'main', commits: 0, changes: 0 };
+      await trackedPullRequestService.sync('p', 'u1', { force: true });
+      expect(m.rows).toHaveLength(0);
+      expect(abandoned).toEqual([['w1', false]]);
+      // Dossier absent : rien n'est abandonné (on ne sait pas).
+      m.local.w1 = null;
+      await trackedPullRequestService.sync('p', 'u1', { force: true });
+      expect(abandoned).toHaveLength(1);
+    } finally {
+      trackedPullRequestService.setLocalWorkHooks({ taskForWork: undefined, workAbandoned: undefined });
+    }
+  });
+
   it('rattache la tâche apparue après la création de la PR en préparation (tâche prise ensuite par la session)', async () => {
     m.worksessions.push(ws('w1', 'feat/a'));
     m.local.w1 = { branch: 'feat/a', baseBranch: 'main', commits: 0, changes: 7 };

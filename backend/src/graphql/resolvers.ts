@@ -121,6 +121,7 @@ import { worksessionRepository } from '../worksessions/repository.js';
 import { worksessionDisk, type WorksessionDiskEntry } from '../worksessions/disk.js';
 import { worksessionLabel, type Worksession } from '../worksessions/types.js';
 import { resumableTaskSession, resumeTaskSession, startTaskSession } from '../tasks/launch.js';
+import { dismissAutoTask } from '../tasks/autoTask.js';
 import { taskService } from '../tasks/service.js';
 import { conversationService } from '../conversations/service.js';
 import type { Conversation, Message, MessageAttachment, MessageReaction } from '../conversations/types.js';
@@ -136,9 +137,9 @@ import { scheduleRepository } from '../schedules/repository.js';
 import { userService } from '../users/service.js';
 import { cleanInviteMessage, sendProjectGuestInvitation } from '../users/invitations.js';
 import { userRepository } from '../users/repository.js';
-import { cockpitService } from '../cockpit/service.js';
-import { projectPageService } from '../cockpit/projectPages.js';
-import type { ResolvedLayout } from '../cockpit/types.js';
+import { boardService } from '../board/service.js';
+import { projectPageService } from '../board/projectPages.js';
+import type { ResolvedLayout } from '../board/types.js';
 import { signInService } from '../auth/signInService.js';
 import type { ProjectMember, ProjectRole } from '../users/types.js';
 import { log } from '../log.js';
@@ -547,6 +548,7 @@ export const resolvers = {
       return t.sessionIds.map((id) => sessions.find((s) => s.id === id)).filter((s): s is Session => Boolean(s));
     },
     resumableSession: (t: Task) => resumableTaskSession(t),
+    autoCreated: (t: Task) => Boolean(t.autoCreatedAt),
     qualityDelivery: async (t: Task, _: unknown, ctx: Ctx) => (await loadersOf(ctx).taskDeliveryLink(t.id)) ?? null,
     sessions: async (t: Task) => {
       const ids = await taskService.sessionIds(t.id);
@@ -962,20 +964,20 @@ export const resolvers = {
       return (await sharedPageService.get(m.pageId)).ownerId === ctx.user.id ? m.message : null;
     },
   },
-  CockpitLayout: {
+  BoardLayout: {
     kind: (r: ResolvedLayout) => r.scope.kind,
     scope: (r: ResolvedLayout) => r.scope.key,
     projectId: (r: ResolvedLayout) => r.scope.projectId,
     updatedBy: (r: ResolvedLayout) => (r.updatedById ? userRepository.findById(r.updatedById) : null),
-    catalog: (r: ResolvedLayout) => cockpitService.catalog(r.scope.kind),
-    artifacts: (r: ResolvedLayout, _: unknown, ctx: Ctx) => cockpitService.artifactsFor(requireUser(ctx), r.layout),
+    catalog: (r: ResolvedLayout) => boardService.catalog(r.scope.kind),
+    artifacts: (r: ResolvedLayout, _: unknown, ctx: Ctx) => boardService.artifactsFor(requireUser(ctx), r.layout),
     warnings: (r: ResolvedLayout) => r.warnings ?? [],
   },
-  CockpitArtifact: {
+  BoardArtifact: {
     owner: (a: { ownerId: string | null }) => (a.ownerId ? userRepository.findById(a.ownerId) : null),
     kind: (a: { kind: string | null }) => (a.kind ? a.kind.toUpperCase() : null),
   },
-  CockpitLayoutVersion: {
+  BoardLayoutVersion: {
     author: (v: { authorId: string | null }) => (v.authorId ? userRepository.findById(v.authorId) : null),
   },
   SharedPageVersion: {
@@ -1637,8 +1639,8 @@ export const resolvers = {
       await requireProject(ctx, args.id);
       return dashboardService.buildForProject(requireUser(ctx).id, await projectService.get(args.id), new Date(), requireUser(ctx).isAdmin);
     },
-    cockpitLayout: (_: unknown, args: { scope: string }, ctx: Ctx) => cockpitService.resolve(requireUser(ctx), args.scope),
-    cockpitLayoutHistory: (_: unknown, args: { scope: string }, ctx: Ctx) => cockpitService.history(requireUser(ctx), args.scope),
+    boardLayout: (_: unknown, args: { scope: string }, ctx: Ctx) => boardService.resolve(requireUser(ctx), args.scope),
+    boardLayoutHistory: (_: unknown, args: { scope: string }, ctx: Ctx) => boardService.history(requireUser(ctx), args.scope),
     conversation: async (_: unknown, args: { id: string }, ctx: Ctx) => (await guardConversation(ctx, args.id, 'guest')).conversation,
     conversationBySlug: async (_: unknown, args: { projectId: string; slug: string }, ctx: Ctx) => {
       await requireProject(ctx, args.projectId, 'guest');
@@ -2357,6 +2359,10 @@ export const resolvers = {
       await guardTask(ctx, id, 'member');
       return taskService.update(id, toTaskInput(input), actorOf(requireUser(ctx)));
     },
+    dismissAutoTask: async (_: unknown, { id }: { id: string }, ctx: Ctx) => {
+      await guardTask(ctx, id, 'member');
+      return dismissAutoTask(id);
+    },
     moveTask: async (_: unknown, args: { id: string; projectId: string }, ctx: Ctx) => {
       await guardTask(ctx, args.id, 'member');
       await requireProject(ctx, args.projectId, 'member');
@@ -2572,10 +2578,10 @@ export const resolvers = {
     setSharedPageHistory: (_: unknown, args: { id: string; enabled: boolean }, ctx: Ctx) => sharedPageService.setHistory(requireUser(ctx), args.id, args.enabled),
     refreshSharedPageData: (_: unknown, args: { id: string }, ctx: Ctx) => artifactDataService.refreshFor(requireUser(ctx), args.id),
     setSharedPageFavorite: (_: unknown, args: { id: string; favorite: boolean }, ctx: Ctx) => sharedPageService.setFavorite(requireUser(ctx), args.id, args.favorite),
-    updateCockpitLayout: async (_: unknown, args: { scope: string; layout: unknown; note?: string | null }, ctx: Ctx) => (await cockpitService.update(requireUser(ctx), args.scope, { layout: args.layout, note: args.note })).result,
-    resetCockpitLayout: (_: unknown, args: { scope: string }, ctx: Ctx) => cockpitService.reset(requireUser(ctx), args.scope),
-    restoreCockpitLayout: (_: unknown, args: { scope: string; version: number }, ctx: Ctx) => cockpitService.restore(requireUser(ctx), args.scope, args.version),
-    pinArtifactToCockpit: async (_: unknown, args: { scope: string; artifactId: string; region?: string | null; title?: string | null }, ctx: Ctx) => (await cockpitService.pin(requireUser(ctx), args.scope, { artifactId: args.artifactId, region: args.region, title: args.title })).result,
+    updateBoardLayout: async (_: unknown, args: { scope: string; layout: unknown; note?: string | null }, ctx: Ctx) => (await boardService.update(requireUser(ctx), args.scope, { layout: args.layout, note: args.note })).result,
+    resetBoardLayout: (_: unknown, args: { scope: string }, ctx: Ctx) => boardService.reset(requireUser(ctx), args.scope),
+    restoreBoardLayout: (_: unknown, args: { scope: string; version: number }, ctx: Ctx) => boardService.restore(requireUser(ctx), args.scope, args.version),
+    pinArtifactToBoard: async (_: unknown, args: { scope: string; artifactId: string; region?: string | null; title?: string | null }, ctx: Ctx) => (await boardService.pin(requireUser(ctx), args.scope, { artifactId: args.artifactId, region: args.region, title: args.title })).result,
     createProjectPage: async (_: unknown, args: { projectId: string; title: string; icon?: string | null; slug?: string | null }, ctx: Ctx) => {
       await requireProject(ctx, args.projectId, 'member');
       return projectPageService.create(args.projectId, { title: args.title, icon: args.icon, slug: args.slug }, requireUser(ctx).id);

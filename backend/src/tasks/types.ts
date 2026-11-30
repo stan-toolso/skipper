@@ -86,6 +86,11 @@ export interface Task {
   startedAt: Date | null;
   /** Passage en annulée ; null hors du statut annulée. */
   cancelledAt: Date | null;
+  /**
+   * Créée d'office par Skipper au premier fichier modifié dans un dossier de travail sans tâche (tasks/autoTask.ts) :
+   * titre provisoire à préciser par l'agent ; « Ce n'est pas une tâche » l'annule et détache le dossier. Null sinon.
+   */
+  autoCreatedAt: Date | null;
 }
 
 /** Entrée d'une personne : `undefined` = inchangé, `null` ou deux champs vides = retirée. */
@@ -135,6 +140,8 @@ export interface CreateTaskInput {
   autoStartWhenUnblocked?: boolean | null;
   /** Rempli par le service d'après l'acteur. */
   autoStartById?: string | null;
+  /** Créée d'office par Skipper (premier fichier modifié sur une branche sans tâche) : `auto_created_at` posé. */
+  autoCreated?: boolean | null;
 }
 
 export interface UpdateTaskInput {

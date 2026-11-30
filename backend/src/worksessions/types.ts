@@ -14,6 +14,11 @@ export interface Worksession {
   label: string | null;
   /** Tâche à laquelle elle est consacrée : ses sessions suivantes y travaillent aussi. */
   taskId: string | null;
+  /**
+   * Une personne a dit « Ce n'est pas une tâche » : Skipper ne crée plus de tâche d'office pour ce dossier quand ses
+   * fichiers changent (tasks/autoTask.ts). Null : une tâche est créée au premier fichier modifié s'il n'en a pas.
+   */
+  autoTaskOptOutAt: Date | null;
   /** Archivée : sessions archivées avec elle, dossier conservé, branche conservée ; restaurable depuis l'historique. */
   archivedAt: Date | null;
   createdAt: Date;

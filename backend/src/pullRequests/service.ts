@@ -9,8 +9,10 @@ import { projectService } from '../projects/service.js';
 import type { Project } from '../projects/types.js';
 import { taskService } from '../tasks/service.js';
 import { worksessionRepository } from '../worksessions/repository.js';
-import { localBranchWork } from './local.js';
+import { localBranchWork, type LocalBranchWork } from './local.js';
 import { pullRequestRepository } from './repository.js';
+import type { Task } from '../tasks/types.js';
+import type { Worksession } from '../worksessions/types.js';
 import {
   describePullRequest,
   PR_STAGES,
@@ -176,9 +178,22 @@ function notifyEnded(before: TrackedPullRequest['status'], pr: TrackedPullReques
   }
 }
 
+/**
+ * Crochets du travail local d'un dossier (posés au démarrage par index.ts, voir tasks/autoTask.ts) : la tâche d'un
+ * dossier qui porte des modifications (créée d'office s'il n'en a pas : une tâche = une branche = une PR), et l'abandon
+ * des modifications (la tâche créée d'office est annulée). Hors de ce module parce que tasks/autoTask.ts importe
+ * sessionService, que ce module, importé par les providers, ne doit pas importer (cycle).
+ */
+export interface LocalWorkHooks {
+  taskForWork?: (project: Project, ws: Worksession, work: LocalBranchWork) => Promise<Task | null>;
+  workAbandoned?: (ws: Worksession, opts: { openPullRequest: boolean }) => Promise<void>;
+}
+const workHooks: LocalWorkHooks = {};
+
 export const trackedPullRequestService = {
   onMerged: (name: string, fn: (pr: TrackedPullRequest) => Promise<void> | void) => mergedListeners.set(name, fn),
   onEnded: (name: string, fn: (pr: TrackedPullRequest) => Promise<void> | void) => endedListeners.set(name, fn),
+  setLocalWorkHooks: (hooks: LocalWorkHooks) => Object.assign(workHooks, hooks),
 
   list: (filter?: TrackedPullRequestFilter) => pullRequestRepository.list(filter),
   forTask: (taskId: string) => pullRequestRepository.list({ taskId, limit: 100 }),
@@ -484,14 +499,22 @@ export const trackedPullRequestService = {
         if (pending) await pullRequestRepository.delete(pending.id);
       };
       const work = await localBranchWork(project, ws, { since: lastMergedOn }).catch(() => null);
-      if (!work || onBranch(work.branch).some((t) => t.status === 'open') || (work.commits === 0 && work.changes === 0)) {
+      const openOnBranch = Boolean(work && onBranch(work.branch).some((t) => t.status === 'open'));
+      if (!work || openOnBranch || (work.commits === 0 && work.changes === 0)) {
         await drop();
+        // Plus rien sur la branche (dossier présent, PR non ouverte) : la tâche créée d'office pour ces modifications est annulée.
+        if (work && !openOnBranch && workHooks.workAbandoned) await workHooks.workAbandoned(ws, { openPullRequest: false }).catch((err) => log.error('[pull-requests] abandon des modifications', ws.id, err));
         continue;
       }
+      // Tâche du dossier : la sienne, celle de la branche, ou — une tâche = une branche = une PR — créée d'office par Skipper (crochet).
+      const taskOfWork = async (): Promise<Task | null> => {
+        if (workHooks.taskForWork) return workHooks.taskForWork(project, ws, work).catch((err) => (log.error('[pull-requests] tâche du dossier', ws.id, err), null));
+        return ws.taskId ? await taskService.get(ws.taskId).catch(() => null) : await taskService.forBranch(project.id, work.branch);
+      };
       if (pending) {
         // Tâche apparue depuis la création (prise par la session après ses premières modifications) : on la rattache.
         if (!pending.taskId) {
-          const task = ws.taskId ? await taskService.get(ws.taskId).catch(() => null) : await taskService.forBranch(project.id, work.branch);
+          const task = await taskOfWork();
           if (task) await pullRequestRepository.update(pending.id, { taskId: task.id });
         }
         if (pending.localCommits !== work.commits || pending.localChanges !== work.changes || pending.headBranch !== work.branch) {
@@ -499,7 +522,7 @@ export const trackedPullRequestService = {
         }
         continue;
       }
-      const task = ws.taskId ? await taskService.get(ws.taskId).catch(() => null) : await taskService.forBranch(project.id, work.branch);
+      const task = await taskOfWork();
       const created = await pullRequestRepository.create(
         project.id,
         { repo: projectRepo, number: null, url: '', title: buildDraftText(work.branch, [], task?.title).title, headBranch: work.branch, baseBranch: work.baseBranch, status: 'pending', taskId: task?.id ?? null, worksessionId: ws.id, localCommits: work.commits, localChanges: work.changes },

@@ -11,7 +11,7 @@ import PageData, { refreshLabel } from '../components/pages/PageData';
 import SlidesBar, { useSlides } from '../components/pages/SlidesBar';
 import SharePageModal from '../components/pages/SharePageModal';
 import FavoriteButton from '../components/pages/FavoriteButton';
-import PinArtifactModal from '../cockpit/PinArtifactModal';
+import PinArtifactModal from '../board/PinArtifactModal';
 import { DELETE_ALL_SHARED_PAGE_COMMENTS, DELETE_SHARED_PAGE, DUPLICATE_SHARED_PAGE, REFRESH_SHARED_PAGE_DATA, REMOVE_SHARED_PAGE_MEMBER, REQUEST_SHARED_PAGE_UPDATE, SET_SHARED_PAGE_HISTORY, SHARED_PAGE, SHARED_PAGE_VERSION_SOURCES, type SharedPageSource, UPDATE_SHARED_PAGE, type SharedPage, type SharedPageAgentHandoff } from '../graphql/misc';
 import { useAuth } from '../auth/AuthContext';
 import { formatSize } from '../lib/files';

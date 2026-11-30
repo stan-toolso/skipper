@@ -294,6 +294,8 @@ const S = {
   // Session d'agent archivée d'office à la fin de son tour, dont la demande d'accord attend toujours : la sidebar la montre.
   release: session('s-chris-release', P.site, 'Release du site · 26/11', { owner: U.chris, status: 'COMPLETED', age: 60 * 2, updated: 50, cost: 0.42, archivedAt: ago(50) }),
   blog: session('s-chris-tri-blog', P.site, 'Tri des demandes du blog', { owner: U.chris, requestedBy: U.me, age: 60 * 3, updated: 40, cost: 0.31, branch: null }),
+  // Session lancée sans tâche ; au premier fichier modifié, Skipper a créé la tâche de sa branche (carte « Tâche créée » dans le fil).
+  cookies: session('s-bandeau-cookies', P.site, 'Est-ce que notre bandeau cookies est conforme ?', { activity: 'BUSY', age: 9, updated: 0, cost: 0.12, tokens: 21_000, prompt: 'Est-ce que notre bandeau cookies est conforme ? Si non, corrige-le.' }),
   pdf: session('s-export-pdf', P.api, 'Export des factures en PDF', { owner: U.hugo, activity: 'BUSY', age: 50, updated: 1, cost: 1.12 }),
   revuePdf: session('s-nora-revue-118', P.api, 'Revue de la PR #118', { model: 'claude-haiku-5-5', owner: U.nora, requestedBy: U.hugo, age: 25, updated: 4, cost: 0.22, branch: null }),
   stripe: session('s-stripe-2026-10', P.api, 'Migration vers l’API Stripe 2026-10', { status: 'COMPLETED', age: 60 * 28, updated: 60 * 22, cost: 3.4 }),
@@ -444,6 +446,17 @@ const eventsBySession = {
     ev(s, 10, 'claude.assistant', { parent_tool_use_id: 'tu-cards', message: { content: [{ type: 'text', text: 'Badge ajouté. Je passe au rendu mobile : une colonne sous 640 px.' }] } }),
     said(s, 1, 'Il me reste à relancer le build et à pousser la branche : j’ai besoin de ton accord pour la commande.'),
   ]),
+  's-bandeau-cookies': memo((s) => [
+    ev(s, 9, 'instruction', { text: s.prompt }),
+    ...tool(s, 8, 'ck1', 'Read', { file_path: '/workspace/src/components/Cookies.astro' }, '---\nconst { consent } = Astro.props;\n---\n<div class="cookies">…</div>'),
+    ...tool(s, 8, 'ck2', 'Grep', { pattern: 'consent', path: 'src' }, 'src/components/Cookies.astro\nsrc/layouts/Base.astro\nsrc/lib/analytics.ts'),
+    said(s, 7, 'Non : le refus demande deux clics là où l’acceptation n’en demande qu’un, et les traceurs se chargent avant le choix. Je corrige.'),
+    ...tool(s, 6, 'ck3', 'Edit', { file_path: '/workspace/src/components/Cookies.astro', old_string: '<button class="accept">', new_string: '<button class="refuse">Tout refuser</button>\n<button class="accept">' }, 'The file has been updated.'),
+    ev(s, 5, 'system', { message: 'Tâche créée pour cette branche : « Est-ce que notre bandeau cookies est conforme ? »', notice: true, reason: 'task_auto_created', taskId: T.cookies.id, title: T.cookies.title, branch: 'bandeau-cookies' }),
+    ev(s, 5, 'task_note', { text: '[Tâche créée] Skipper a créé la tâche pour les modifications de cette session sur la branche bandeau-cookies : précise son titre et son résumé avec tasks.update.' }),
+    ...tool(s, 4, 'ck4', 'mcp__tasks__update', { id: T.cookies.id, title: 'Bandeau cookies conforme CNIL', summary: 'Refus en un clic et traceurs chargés après le choix.' }, 'Tâche mise à jour'),
+    ...tool(s, 3, 'ck5', 'Edit', { file_path: '/workspace/src/layouts/Base.astro', old_string: '<script src="/analytics.js">', new_string: '<script src="/analytics.js" data-consent="required">' }, 'The file has been updated.'),
+  ]),
 };
 const defaultEvents = (s) => {
   const list = eventsBySession[s.id];
@@ -484,6 +497,9 @@ function task(p, title, status, priority, opts = {}) {
     statusTag: opts.statusTag ?? null,
     tags: opts.tags ?? [],
     priority,
+    // Créée d'office par Skipper au premier fichier modifié (titre provisoire, « Ce n'est pas une tâche »).
+    autoCreated: Boolean(opts.autoCreated),
+    autoCreatedAt: opts.autoCreated ? ago(opts.age ?? 10) : null,
     sessionIds: opts.sessions?.map((s) => s.id) ?? [],
     session: () => opts.sessions?.[0] ?? null,
     sessionsInCharge: () => (status === 'IN_PROGRESS' ? opts.sessions ?? [] : []),
@@ -534,6 +550,8 @@ function task(p, title, status, priority, opts = {}) {
 const T = {
   tarifs: task(P.site, 'Refondre la page tarifs (offres, comparatif, FAQ)', 'IN_PROGRESS', 'HIGH', { sessions: [S.tarifs], assignee: U.me, tags: ['site', 'design'], due: day(3), state: 'review', summary: 'Rendre la page tarifs lisible en un coup d’œil : trois offres en cartes, un comparatif détaillé et une FAQ, pour réduire les questions au support avant achat.' }),
   contact: task(P.site, 'Le formulaire de contact déborde sur iPhone SE', 'IN_PROGRESS', 'MEDIUM', { sessions: [S.contact], assignee: U.me, tags: ['mobile', 'bug'], summary: 'Sur les petits écrans (iPhone SE), le formulaire de contact sort de la page : le ramener dans la largeur de l’écran.' }),
+  // Créée d'office par Skipper au premier fichier modifié par la session « bandeau cookies » (titre déjà précisé par l'agent).
+  cookies: task(P.site, 'Bandeau cookies conforme CNIL', 'IN_PROGRESS', 'MEDIUM', { sessions: [S.cookies], assignee: U.me, age: 5, updated: 0, autoCreated: true, summary: 'Refus en un clic et traceurs chargés après le choix.', description: 'Tâche créée par Skipper quand la session « Est-ce que notre bandeau cookies est conforme ? » a modifié des fichiers sur la branche `bandeau-cookies` : une tâche = une branche = une pull request.' }),
   seo: task(P.site, 'Balises Open Graph pour les articles du blog', 'TODO', 'LOW', { tags: ['seo'], byAgent: true, reporter: U.chris, state: 'triage' }),
   cas: task(P.site, 'Page « Cas clients » avec trois témoignages', 'TODO', 'MEDIUM', { tags: ['contenu'], assignee: U.lea, due: day(10) }),
   perf: task(P.site, 'Score Lighthouse mobile au-dessus de 90', 'DONE', 'MEDIUM', { tags: ['perf'], updated: 60 * 24 * 2 }),
@@ -708,6 +726,7 @@ const pr = (p, t, number, title, headBranch, stage, opts = {}) => ({
 });
 const pullRequests = [
   pr(P.site, T.tarifs, null, 'Refonte de la page tarifs', 'page-tarifs', 'PENDING'),
+  pr(P.site, T.cookies, null, 'Bandeau cookies conforme CNIL', 'bandeau-cookies', 'PENDING'),
   pr(P.mobile, T.cotis, 42, 'Paiement des cotisations en trois fois', 'max-cotisations', 'TO_MERGE', {
     review: 'APPROVED',
     age: 40,
@@ -897,23 +916,23 @@ const gitStatus = (a) => {
   };
 };
 
-// ---- Cockpit configurable ---------------------------------------------------------------------------------------
+// ---- Tableaux de bord configurables ---------------------------------------------------------------------------------------
 
 const ckBlock = (widget, region, params) => ({ id: `d-${widget.replace(/[._]/g, '-')}`, kind: 'builtin', widget, region, ...(params ? { params } : {}) });
-const COCKPIT_HOME = { v: 1, blocks: [ckBlock('tile.requests', 'tiles'), ckBlock('tile.agents', 'tiles'), ckBlock('tile.tasks', 'tiles'), ckBlock('tile.usage', 'tiles'), ckBlock('list.todo', 'main'), ckBlock('list.running_sessions', 'main'), ckBlock('list.attention_tasks', 'main'), ckBlock('list.pull_requests', 'main'), ckBlock('usage.card', 'side'), ckBlock('list.activity', 'side'), ckBlock('projects.table', 'full')] };
-const COCKPIT_PROJECT = { v: 1, blocks: [ckBlock('tile.requests', 'tiles'), ckBlock('tile.agents', 'tiles'), ckBlock('tile.tasks', 'tiles'), ckBlock('tile.usage', 'tiles'), ckBlock('tile.pull_requests', 'tiles'), ckBlock('channel', 'main'), ckBlock('list.todo', 'main'), ckBlock('list.team', 'main'), ckBlock('list.attention_tasks', 'main'), ckBlock('tasks.stages', 'side'), ckBlock('tasks.weekly', 'side'), ckBlock('list.upcoming', 'side'), ckBlock('list.activity', 'side'), ckBlock('usage.top_sessions', 'side')] };
-const COCKPIT_TASKS = { v: 1, blocks: [
+const BOARD_HOME = { v: 1, blocks: [ckBlock('tile.requests', 'tiles'), ckBlock('tile.agents', 'tiles'), ckBlock('tile.tasks', 'tiles'), ckBlock('tile.usage', 'tiles'), ckBlock('list.todo', 'main'), ckBlock('list.running_sessions', 'main'), ckBlock('list.attention_tasks', 'main'), ckBlock('list.pull_requests', 'main'), ckBlock('usage.card', 'side'), ckBlock('list.activity', 'side'), ckBlock('projects.table', 'full')] };
+const BOARD_PROJECT = { v: 1, blocks: [ckBlock('tile.requests', 'tiles'), ckBlock('tile.agents', 'tiles'), ckBlock('tile.tasks', 'tiles'), ckBlock('tile.usage', 'tiles'), ckBlock('tile.pull_requests', 'tiles'), ckBlock('channel', 'main'), ckBlock('list.todo', 'main'), ckBlock('list.team', 'main'), ckBlock('list.attention_tasks', 'main'), ckBlock('tasks.stages', 'side'), ckBlock('tasks.weekly', 'side'), ckBlock('list.upcoming', 'side'), ckBlock('list.activity', 'side'), ckBlock('usage.top_sessions', 'side')] };
+const BOARD_TASKS = { v: 1, blocks: [
   ...['open', 'in_progress', 'done_week', 'overdue', 'throughput', 'lead_time', 'cycle_time', 'forecast', 'net_flow'].map((k) => ckBlock(`pilot.tile.${k}`, 'tiles')),
   ...['burnup', 'flow', 'by_priority', 'watchlist', 'next'].map((k) => ckBlock(`pilot.${k}`, 'main')),
   ...['throughput', 'aging', 'by_assignee', 'in_progress', 'done'].map((k) => ckBlock(`pilot.${k}`, 'side')),
 ] };
-const COCKPIT_AGENT = { v: 1, blocks: [ckBlock('agent.tile.active', 'tiles'), ckBlock('agent.tile.sessions', 'tiles'), ckBlock('agent.tile.tasks', 'tiles'), ckBlock('agent.tile.cost', 'tiles'), ckBlock('agent.sessions', 'main'), ckBlock('agent.tasks', 'side')] };
-const COCKPIT_PERSONAL = { v: 1, blocks: [ckBlock('tile.requests', 'tiles'), ckBlock('tile.agents', 'tiles'), ckBlock('tile.tasks', 'tiles'), ckBlock('tile.usage', 'tiles'), ckBlock('list.todo', 'main'), ckBlock('list.attention_tasks', 'main'), ckBlock('tasks.stages', 'side'), ckBlock('list.upcoming', 'side'), ckBlock('list.activity', 'side'), ckBlock('usage.top_sessions', 'side')] };
-const ckParam = (key, label, type, extra = {}) => ({ __typename: 'CockpitWidgetParam', key, label, type, description: null, min: null, max: null, options: null, default: null, ...extra });
+const BOARD_AGENT = { v: 1, blocks: [ckBlock('agent.tile.active', 'tiles'), ckBlock('agent.tile.sessions', 'tiles'), ckBlock('agent.tile.tasks', 'tiles'), ckBlock('agent.tile.cost', 'tiles'), ckBlock('agent.sessions', 'main'), ckBlock('agent.tasks', 'side')] };
+const BOARD_PERSONAL = { v: 1, blocks: [ckBlock('tile.requests', 'tiles'), ckBlock('tile.agents', 'tiles'), ckBlock('tile.tasks', 'tiles'), ckBlock('tile.usage', 'tiles'), ckBlock('list.todo', 'main'), ckBlock('list.attention_tasks', 'main'), ckBlock('tasks.stages', 'side'), ckBlock('list.upcoming', 'side'), ckBlock('list.activity', 'side'), ckBlock('usage.top_sessions', 'side')] };
+const ckParam = (key, label, type, extra = {}) => ({ __typename: 'BoardWidgetParam', key, label, type, description: null, min: null, max: null, options: null, default: null, ...extra });
 const ckLimit = (d, max = 20) => ckParam('limit', 'Nombre de lignes', 'int', { min: 1, max, default: d });
 const ckTags = ckParam('tags', 'Étiquettes', 'tags', { description: 'Ne garder que les tâches portant une de ces étiquettes' });
-const ckWidget = (key, label, description, scopes, region, regions, singleton, params = []) => ({ __typename: 'CockpitWidget', key, label, description, scopes, region, regions, singleton, params });
-const COCKPIT_CATALOG = [
+const ckWidget = (key, label, description, scopes, region, regions, singleton, params = []) => ({ __typename: 'BoardWidget', key, label, description, scopes, region, regions, singleton, params });
+const BOARD_CATALOG = [
   ckWidget('tile.requests', 'Demandes en attente', 'Demandes des agents qui attendent une réponse.', ['home', 'project'], 'tiles', ['tiles'], true),
   ckWidget('tile.agents', 'Agents au travail', 'Sessions au travail et en attente.', ['home', 'project'], 'tiles', ['tiles'], true),
   ckWidget('tile.tasks', 'Tâches ouvertes', 'Tâches à faire et en cours, retards.', ['home', 'project'], 'tiles', ['tiles'], true),
@@ -937,25 +956,25 @@ const COCKPIT_CATALOG = [
   ...[['burnup', 'Avancement cumulé', 'main'], ['throughput', 'Flux par semaine', 'side'], ['flow', 'Flux cumulé', 'main'], ['aging', 'Vieillissement des tâches en cours', 'side'], ['by_priority', 'Ouvertes par priorité', 'main'], ['by_assignee', 'Charge par responsable', 'side'], ['watchlist', 'À surveiller', 'main'], ['in_progress', 'En cours', 'side'], ['next', 'Prochaines à lancer', 'main'], ['done', 'Terminées récemment', 'side']].map(([k, l, r]) => ckWidget(`pilot.${k}`, l, `Bloc « ${l} » du pilotage.`, ['tasks'], r, ['main', 'side', 'full'], true, k === 'watchlist' || k === 'in_progress' || k === 'next' || k === 'done' ? [ckLimit(10, 30)] : [])),
   ...[['tile.active', 'Sessions en cours', 'tiles'], ['tile.sessions', 'Sessions au total', 'tiles'], ['tile.tasks', 'Tâches touchées', 'tiles'], ['tile.cost', 'Consommation', 'tiles'], ['sessions', 'Sessions', 'main'], ['tasks', 'Tâches', 'side']].map(([k, l, r]) => ckWidget(`agent.${k}`, l, `Bloc « ${l} » de la fiche d’un agent.`, ['agent'], r, r === 'tiles' ? ['tiles'] : ['main', 'side', 'full'], true, r === 'tiles' ? [] : [ckLimit(20, 50)])),
 ];
-const cockpitState = { layouts: new Map(), versions: [] };
+const boardState = { layouts: new Map(), versions: [] };
 // Le tableau de bord du site a une tuile artefact (CA projeté du mois) après les tuiles natives.
-cockpitState.layouts.set('project:p-site', { layout: { v: 1, blocks: [...COCKPIT_PROJECT.blocks.filter((b) => b.region === 'tiles'), { id: 'd-ca', kind: 'artifact', artifact: 'page-data-ca', region: 'tiles', title: 'CA projeté du mois' }, ...COCKPIT_PROJECT.blocks.filter((b) => b.region !== 'tiles')] }, version: 1 });
+boardState.layouts.set('project:p-site', { layout: { v: 1, blocks: [...BOARD_PROJECT.blocks.filter((b) => b.region === 'tiles'), { id: 'd-ca', kind: 'artifact', artifact: 'page-data-ca', region: 'tiles', title: 'CA projeté du mois' }, ...BOARD_PROJECT.blocks.filter((b) => b.region !== 'tiles')] }, version: 1 });
 const projectPagesDemo = [{ __typename: 'ProjectPage', id: 'pp-1', projectId: 'p-site', slug: 'reporting', title: 'Reporting', icon: 'bi-graph-up', position: 0, createdAt: ago(60 * 24 * 3) }];
 const projectTabsDemo = new Map([['p-site', { hidden: ['workflows'], order: [] }]]);
-const cockpitKind = (scope) => (scope.startsWith('home') ? 'home' : scope.endsWith(':tasks') ? 'tasks' : scope.startsWith('agent:') ? 'agent' : scope.includes(':page:') ? 'page' : 'project');
-const cockpitDefault = (scope) => { const k = cockpitKind(scope); return k === 'home' ? COCKPIT_HOME : k === 'tasks' ? COCKPIT_TASKS : k === 'agent' ? COCKPIT_AGENT : k === 'page' ? { v: 1, blocks: [] } : byId(allProjects, scope.replace(/^project:/, ''))?.isPersonal ? COCKPIT_PERSONAL : COCKPIT_PROJECT; };
-const cockpitLayout = (scope) => {
-  const st = cockpitState.layouts.get(scope);
-  const kind = cockpitKind(scope);
+const boardKind = (scope) => (scope.startsWith('home') ? 'home' : scope.endsWith(':tasks') ? 'tasks' : scope.startsWith('agent:') ? 'agent' : scope.includes(':page:') ? 'page' : 'project');
+const boardDefault = (scope) => { const k = boardKind(scope); return k === 'home' ? BOARD_HOME : k === 'tasks' ? BOARD_TASKS : k === 'agent' ? BOARD_AGENT : k === 'page' ? { v: 1, blocks: [] } : byId(allProjects, scope.replace(/^project:/, ''))?.isPersonal ? BOARD_PERSONAL : BOARD_PROJECT; };
+const boardLayout = (scope) => {
+  const st = boardState.layouts.get(scope);
+  const kind = boardKind(scope);
   return {
-    __typename: 'CockpitLayout', scope, kind, projectId: kind === 'project' || kind === 'tasks' || kind === 'page' ? scope.replace(/^project:/, '').replace(/:tasks$/, '').replace(/:page:.*$/, '') : null,
-    layout: st?.layout ?? cockpitDefault(scope), version: st?.version ?? 0, isDefault: !st?.layout, canEdit: true,
-    updatedAt: st ? ago(0) : null, updatedBy: st ? U.me : null, catalog: COCKPIT_CATALOG.filter((w) => w.scopes.includes(kind === 'page' ? 'project' : kind)),
-    artifacts: (st?.layout ?? cockpitDefault(scope)).blocks.filter((b) => b.kind === 'artifact').map((b) => {
+    __typename: 'BoardLayout', scope, kind, projectId: kind === 'project' || kind === 'tasks' || kind === 'page' ? scope.replace(/^project:/, '').replace(/:tasks$/, '').replace(/:page:.*$/, '') : null,
+    layout: st?.layout ?? boardDefault(scope), version: st?.version ?? 0, isDefault: !st?.layout, canEdit: true,
+    updatedAt: st ? ago(0) : null, updatedBy: st ? U.me : null, catalog: BOARD_CATALOG.filter((w) => w.scopes.includes(kind === 'page' ? 'project' : kind)),
+    artifacts: (st?.layout ?? boardDefault(scope)).blocks.filter((b) => b.kind === 'artifact').map((b) => {
       const pg = sharedPagesDemo.find((x) => x.id === b.artifact);
       return pg
-        ? { __typename: 'CockpitArtifact', id: pg.id, viewable: true, title: pg.title, kind: pg.kind, version: pg.version, dataRefreshedAt: pg.dataRefreshedAt, linkAccess: pg.linkAccess, projectAccess: pg.projectAccess, owner: pg.owner, canManage: pg.owner === U.me, refreshMinutes: pg.refreshMinutes ?? null, refreshing: false, failingSources: (pg.sources ?? []).filter((s) => s.status === 'error' || s.status === 'skipped').length }
-        : { __typename: 'CockpitArtifact', id: b.artifact, viewable: false, title: null, kind: null, version: null, dataRefreshedAt: null, linkAccess: null, projectAccess: null, owner: null, canManage: false, refreshMinutes: null, refreshing: false, failingSources: 0 };
+        ? { __typename: 'BoardArtifact', id: pg.id, viewable: true, title: pg.title, kind: pg.kind, version: pg.version, dataRefreshedAt: pg.dataRefreshedAt, linkAccess: pg.linkAccess, projectAccess: pg.projectAccess, owner: pg.owner, canManage: pg.owner === U.me, refreshMinutes: pg.refreshMinutes ?? null, refreshing: false, failingSources: (pg.sources ?? []).filter((s) => s.status === 'error' || s.status === 'skipped').length }
+        : { __typename: 'BoardArtifact', id: b.artifact, viewable: false, title: null, kind: null, version: null, dataRefreshedAt: null, linkAccess: null, projectAccess: null, owner: null, canManage: false, refreshMinutes: null, refreshing: false, failingSources: 0 };
     }),
     warnings: st?.warnings ?? [],
   };
@@ -1152,7 +1171,7 @@ export const demoRoot = {
   unreadNotificationCount: () => notifications.filter((n) => !n.readAt).length,
   dashboard,
   projectDashboard: (a) => projectDashboard(a.id),
-  // Cockpit configurable : agencements par défaut (copie de backend/src/cockpit/defaults.ts) et catalogue abrégé.
+  // Tableaux de bord configurables : agencements par défaut (copie de backend/src/board/defaults.ts) et catalogue abrégé.
   createProjectPage: (a) => {
     const slug = (a.slug || a.title).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'page';
     const page = { __typename: 'ProjectPage', id: `pp-${projectPagesDemo.length + 1}`, projectId: a.projectId, slug, title: a.title, icon: a.icon ?? null, position: projectPagesDemo.length, createdAt: ago(0) };
@@ -1173,36 +1192,36 @@ export const demoRoot = {
     projectTabsDemo.set(a.projectId, a.tabs);
     return byId(allProjects, a.projectId);
   },
-  cockpitLayout: (a) => cockpitLayout(a.scope),
-  cockpitLayoutHistory: (a) => cockpitState.versions.filter((v) => v.scope === a.scope).map(({ scope: _s, ...v }) => v).reverse(),
-  updateCockpitLayout: (a) => {
-    const v = (cockpitState.layouts.get(a.scope)?.version ?? 0) + 1;
-    cockpitState.layouts.set(a.scope, { layout: a.layout, version: v });
-    cockpitState.versions.push({ __typename: 'CockpitLayoutVersion', scope: a.scope, version: v, layout: a.layout, reset: false, author: U.me, sessionId: null, note: a.note ?? null, createdAt: ago(0) });
-    return cockpitLayout(a.scope);
+  boardLayout: (a) => boardLayout(a.scope),
+  boardLayoutHistory: (a) => boardState.versions.filter((v) => v.scope === a.scope).map(({ scope: _s, ...v }) => v).reverse(),
+  updateBoardLayout: (a) => {
+    const v = (boardState.layouts.get(a.scope)?.version ?? 0) + 1;
+    boardState.layouts.set(a.scope, { layout: a.layout, version: v });
+    boardState.versions.push({ __typename: 'BoardLayoutVersion', scope: a.scope, version: v, layout: a.layout, reset: false, author: U.me, sessionId: null, note: a.note ?? null, createdAt: ago(0) });
+    return boardLayout(a.scope);
   },
-  resetCockpitLayout: (a) => {
-    const v = (cockpitState.layouts.get(a.scope)?.version ?? 0) + 1;
-    cockpitState.layouts.set(a.scope, { layout: null, version: v });
-    cockpitState.versions.push({ __typename: 'CockpitLayoutVersion', scope: a.scope, version: v, layout: cockpitDefault(a.scope), reset: true, author: U.me, sessionId: null, note: null, createdAt: ago(0) });
-    return cockpitLayout(a.scope);
+  resetBoardLayout: (a) => {
+    const v = (boardState.layouts.get(a.scope)?.version ?? 0) + 1;
+    boardState.layouts.set(a.scope, { layout: null, version: v });
+    boardState.versions.push({ __typename: 'BoardLayoutVersion', scope: a.scope, version: v, layout: boardDefault(a.scope), reset: true, author: U.me, sessionId: null, note: null, createdAt: ago(0) });
+    return boardLayout(a.scope);
   },
-  pinArtifactToCockpit: (a) => {
-    const cur = cockpitState.layouts.get(a.scope)?.layout ?? cockpitDefault(a.scope);
+  pinArtifactToBoard: (a) => {
+    const cur = boardState.layouts.get(a.scope)?.layout ?? boardDefault(a.scope);
     const pg = sharedPagesDemo.find((x) => x.id === a.artifactId);
-    const layout = { v: 1, blocks: [...cur.blocks, { id: `b${cockpitState.versions.length + 1}`, kind: 'artifact', artifact: a.artifactId, region: a.region ?? 'full', ...(a.title ? { title: a.title } : {}) }] };
-    const v = (cockpitState.layouts.get(a.scope)?.version ?? 0) + 1;
+    const layout = { v: 1, blocks: [...cur.blocks, { id: `b${boardState.versions.length + 1}`, kind: 'artifact', artifact: a.artifactId, region: a.region ?? 'full', ...(a.title ? { title: a.title } : {}) }] };
+    const v = (boardState.layouts.get(a.scope)?.version ?? 0) + 1;
     const warnings = a.scope !== 'home' && pg && !pg.linkAccess && !pg.projectAccess ? [`« ${pg.title} » n'est ouvert ni aux membres du projet ni par le lien : les autres membres ne le verront pas.`] : [];
-    cockpitState.layouts.set(a.scope, { layout, version: v, warnings });
-    cockpitState.versions.push({ __typename: 'CockpitLayoutVersion', scope: a.scope, version: v, layout, reset: false, author: U.me, sessionId: null, note: 'Artefact épinglé', createdAt: ago(0) });
-    return cockpitLayout(a.scope);
+    boardState.layouts.set(a.scope, { layout, version: v, warnings });
+    boardState.versions.push({ __typename: 'BoardLayoutVersion', scope: a.scope, version: v, layout, reset: false, author: U.me, sessionId: null, note: 'Artefact épinglé', createdAt: ago(0) });
+    return boardLayout(a.scope);
   },
-  restoreCockpitLayout: (a) => {
-    const old = cockpitState.versions.find((v) => v.scope === a.scope && v.version === a.version);
-    const v = (cockpitState.layouts.get(a.scope)?.version ?? 0) + 1;
-    cockpitState.layouts.set(a.scope, { layout: old?.layout ?? null, version: v });
-    cockpitState.versions.push({ __typename: 'CockpitLayoutVersion', scope: a.scope, version: v, layout: old?.layout ?? cockpitDefault(a.scope), reset: false, author: U.me, sessionId: null, note: `Restauration de la version ${a.version}`, createdAt: ago(0) });
-    return cockpitLayout(a.scope);
+  restoreBoardLayout: (a) => {
+    const old = boardState.versions.find((v) => v.scope === a.scope && v.version === a.version);
+    const v = (boardState.layouts.get(a.scope)?.version ?? 0) + 1;
+    boardState.layouts.set(a.scope, { layout: old?.layout ?? null, version: v });
+    boardState.versions.push({ __typename: 'BoardLayoutVersion', scope: a.scope, version: v, layout: old?.layout ?? boardDefault(a.scope), reset: false, author: U.me, sessionId: null, note: `Restauration de la version ${a.version}`, createdAt: ago(0) });
+    return boardLayout(a.scope);
   },
   inbox: () => ({
     __typename: 'Inbox', generatedAt: new Date().toISOString(), counts: inboxCounts(), requests: pending(),

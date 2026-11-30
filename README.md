@@ -76,7 +76,11 @@ Trois notions :
   un statut qui « attend une personne » (À trier, À valider) range la tâche dans « À traiter » et n'est jamais
   « agent arrêté ». Voir `backend/src/tasks/statuses.ts`. Créée et mise à jour par les humains (tableau dans
   l'application) comme par les agents (outils MCP). « Confier à un agent » lance une session avec la
-  tâche comme consigne.
+  tâche comme consigne. **Une tâche = une branche = une pull request** : dès qu'une session modifie un fichier
+  dans un dossier de travail sans tâche, Skipper crée la tâche de sa branche (« en cours », titre provisoire que
+  l'agent précise ; « Ce n'est pas une tâche » l'annule et détache le dossier). La sidebar liste, par projet, les
+  tâches en cours ou qui attendent une intervention (leurs sessions dessous), puis les sessions sans tâche ; l'onglet
+  d'un dossier de tâche est celui de la tâche (fiche, sessions, fichiers, aperçu).
 - **Agent de projet** : membre du projet qui n'est pas une personne (Product Manager, Developer…), avec ses propres
   comptes, ses instructions, ses déclencheurs et ses actions ; un utilisateur de genre « agent », propriétaire des
   sessions qu'il joue. On le convoque en le mentionnant dans le fil d'une tâche, en lui parlant ou en lui confiant
@@ -262,6 +266,7 @@ backend/
     deliveries/
       service.ts               # livraisons : « Livrer » (base, push, PR, CI verte, fusion), déploiements sous verrou après CI verte, lots, reprise
       repository.ts            # tables deliveries et deploy_configs
+      mcp.ts                   # serveur MCP `deliveries` des agents : lire et modifier la mise en production et la politique de livraison (sessions d'un admin)
     pullRequests/
       types.ts                 # pull request suivie : statut, étape dérivée (en préparation, brouillon, à fusionner, fusionnée, annulée), dépôt, textes pour les agents
       repository.ts            # table pull_requests
@@ -292,7 +297,7 @@ backend/
     chrome/                    # extension « Skipper pour Chrome » : navigateurs reliés (jetons skc_), WebSocket de l'extension, routage des commandes entre instances, MCP `chrome`, archive de l'extension
     previews/                  # aperçus des branches : configuration, lancement dans le conteneur, proxy par sous-domaine, instantanés des dépendances, MCP `preview`
     sharedPages/               # pages partagées : publication, versions, membres, route de lecture en bac à sable, MCP `pages`
-    cockpit/                   # cockpit configurable : catalogue des blocs natifs, agencements par défaut, validation, portées, versions, MCP `cockpit`
+    board/                   # tableaux de bord configurables : catalogue des blocs natifs, agencements par défaut, validation, portées, versions, MCP `board`
     search/                    # recherche globale (projets, sessions, tâches, pages, coffre)
     audit/                     # journal d'audit : table audit_log, enveloppe des mutations GraphQL (mutations.ts), export CSV
     exports/                   # export d'une session en Markdown, archive tar.gz d'un projet et import (routes /api/…/export.*)
@@ -1083,6 +1088,18 @@ quel commit, durée, résultat, étapes et sortie). Les agents lisent l'état de
 (branche ou commit, même lecture des checks que les PR, `git/ci.ts`). API : queries `deliveries`, `delivery`,
 `deployConfig`, `ciStatus` ; mutations `deliver`, `requestDeploy`, `cancelDelivery`, `setDeployConfig`.
 
+**Depuis un agent** (serveur MCP `deliveries`, `backend/src/deliveries/mcp.ts`) : une session lit et modifie les
+réglages de l'onglet Livraisons. Outils libres (lecture, droits de la personne qui pilote) : `deploy_config` (mise en
+production) et `policy` (politique de livraison, compte de fusion). Outils soumis à l'autorisation de la personne :
+`set_deploy_config` et `set_policy` (seuls les champs donnés changent ; `rules` remplace la liste ; `remove: true`
+retire le réglage). **Réservés aux sessions dont la personne à l'origine** (celle qui a pris la main, sinon celle qui
+a demandé le travail à l'agent, sinon la propriétaire ; `sessionRequester` des demandes d'accord) **est
+administratrice du projet** : un agent administrateur lancé sans personne, ou à la demande d'un simple membre, ne
+peut rien modifier. Les écritures se font au nom de cette personne (contrôle de l'élément SSH du coffre pour elle ;
+elle devient le compte de fusion de la politique, ce qui réarme aussi la mise en production automatique et le délai
+d'opposition suspendus) et sont inscrites au journal d'audit (`delivery.config`, `delivery.policy`, acteur = la
+session, `via: 'session'`). Pas de serveur `deliveries` dans l'espace personnel ni dans les chats.
+
 **Revue de code par un agent** (`backend/src/reviews/`) : « Faire relire par un agent » (section « Branche vs base »
 du panneau git, menu « ⋮ » d'une PR suivie ouverte ou en préparation) lance une session Claude **en lecture seule**
 dans le dossier de travail de la branche (un nouveau dossier sur la branche d'une PR qui n'en a pas), à côté de la
@@ -1412,48 +1429,48 @@ Les réglages (dossier de
 travail, instructions permanentes, membres, autorisations mémorisées, conteneur, disque, clés d'API, suppression)
 sont dans l'onglet **Réglages** (`/projects/:id/settings`, `pages/ProjectSettingsPage.tsx`).
 
-## Cockpit configurable
+## Tableaux de bord configurables
 
 L'accueil d'une personne et le tableau de bord d'un projet sont des **agencements de blocs** par région (tuiles, colonne
 principale, colonne latérale, pleine largeur), composables depuis l'interface (bouton **Personnaliser**) et par les
-agents (serveur MCP `cockpit`). Conception : `docs/conception/cockpit-configurable.md`. Module `backend/src/cockpit/` :
+agents (serveur MCP `board`). Conception : `docs/conception/board-configurable.md`. Module `backend/src/board/` :
 `catalog.ts` (le **catalogue** des blocs natifs : clé, libellé, portées admises, régions, paramètres typés ; chaque clé
-a son composant dans `frontend/src/cockpit/registry.tsx`), `defaults.ts` (les agencements par défaut, identiques aux
+a son composant dans `frontend/src/board/registry.tsx`), `defaults.ts` (les agencements par défaut, identiques aux
 pages d'avant : rien ne change tant que personne n'enregistre), `layout.ts` (validation d'un agencement et application
 d'opérations `add` / `remove` / `move` / `set`, pur et testé), `scope.ts` (portées : `home` propre à chaque personne,
 `home:default` l'accueil par défaut de toute la cellule que les administrateurs règlent et dont hérite qui n'a rien réglé,
 `project:<id>` partagé par l'équipe, `project:<id>:tasks` la vue pilotage des tâches, `agent:<id>` l'onglet Activité de la
 fiche d'un agent ; `project:<id>:page:<slug>` réservée),
-`repository.ts` et `service.ts` (tables `cockpit_layouts` et `cockpit_layout_versions`, migration
-`20261112T1941_cockpit_layouts` : chaque enregistrement crée une version, la réinitialisation garde l'historique ;
+`repository.ts` et `service.ts` (tables `board_layouts` et `board_layout_versions`, migration
+`20261112T1941_board_layouts` : chaque enregistrement crée une version, la réinitialisation garde l'historique ;
 lecture avec le rôle lecteur, écriture avec le rôle membre ; un bloc qu'une version plus récente du catalogue ne
 connaît plus est ignoré à la lecture). Un bloc natif est masqué quand il n'a rien à montrer à la personne (tuile de
 consommation sans crédits, canal d'un espace personnel) ; le mode édition le signale au lieu de le cacher.
 
-Les blocs de la vue pilotage (`cockpit/widgets/pilot.tsx` : tuiles d'indicateurs, graphiques, répartitions et listes,
+Les blocs de la vue pilotage (`board/widgets/pilot.tsx` : tuiles d'indicateurs, graphiques, répartitions et listes,
 calculs de `lib/taskStats.ts`) et de la fiche d'un agent (`widgets/agent.tsx`) sont rendus par `TaskDashboard` et
 l'onglet Activité d'`AgentPage` depuis leur agencement, colonnes 6/6 pour le pilotage ; sans projet (pilotage de tous les
 projets), l'agencement par défaut, non modifiable.
 
-Interface (`frontend/src/cockpit/`) : `useCockpit(scope)` (agencement relu toutes les 30 s, brouillon pendant l'édition,
-bandeau « mis à jour par … » quand un agent ou un autre membre l'a changé), `CockpitBoard` (rendu des régions ; en
+Interface (`frontend/src/board/`) : `useBoard(scope)` (agencement relu toutes les 30 s, brouillon pendant l'édition,
+bandeau « mis à jour par … » quand un agent ou un autre membre l'a changé), `BoardView` (rendu des régions ; en
 édition : barre par bloc — titre, région, monter / descendre, réglages, retirer —, zone « Ajouter » par région, barre
-Historique / Réinitialiser / Annuler / Enregistrer), `CockpitEditor` (catalogue avec un volet « Demander à un agent »
+Historique / Réinitialiser / Annuler / Enregistrer), `BoardEditor` (catalogue avec un volet « Demander à un agent »
 qui ouvre une session à la consigne pré-remplie, formulaire des paramètres généré depuis le catalogue, historique
-avec restauration). API : `cockpitLayout(scope)`, `cockpitLayoutHistory(scope)` ; `updateCockpitLayout(scope, layout,
-note)`, `resetCockpitLayout(scope)`, `restoreCockpitLayout(scope, version)` (auditées `cockpit.*`).
+avec restauration). API : `boardLayout(scope)`, `boardLayoutHistory(scope)` ; `updateBoardLayout(scope, layout,
+note)`, `resetBoardLayout(scope)`, `restoreBoardLayout(scope, version)` (auditées `board.*`).
 
-Agents (`cockpit/mcp.ts`, outils `cockpit.get` et `cockpit.history` libres ; `update`, `reset` et `restore` soumis à
+Agents (`board/mcp.ts`, outils `board.get` et `board.history` libres ; `update`, `reset` et `restore` soumis à
 l'autorisation de la personne, mémorisable) : `get` renvoie l'agencement et le catalogue de la portée (`project` =
 le projet de la session, `home` = l'accueil du propriétaire de la session), `update` applique des opérations ou un
-agencement complet et décrit ce qui a changé ; `cockpit.query` exécute une requête GraphQL de lecture avec les droits de la
-personne qui pilote et `cockpit.schema` décrit les champs disponibles (mise au point d'une source `graphql`).
+agencement complet et décrit ce qui a changé ; `board.query` exécute une requête GraphQL de lecture avec les droits de la
+personne qui pilote et `board.schema` décrit les champs disponibles (mise au point d'une source `graphql`).
 
 **Blocs artefacts** : un artefact (page, données, diapositives) s'épingle dans un agencement (`{ kind: "artifact",
 artifact: <id>, region, title?, params?, height?, pollSeconds? }` ; volet « Artefacts » du catalogue, « Épingler dans un
-tableau de bord » du menu d'un artefact, mutation `pinArtifactToCockpit`). Il est servi dans un cadre en bac à sable par
+tableau de bord » du menu d'un artefact, mutation `pinArtifactToBoard`). Il est servi dans un cadre en bac à sable par
 la route de lecture en mode **`embed=1`** (`sharedPages/viewRoute.ts`, `injectEmbed` de `inject.ts`) : variables du
-thème `--cc-*` (`cockpit/embedTheme.ts`), `Skipper.context` (personne, projet, portée, région, paramètres du bloc, thème),
+thème `--cc-*` (`board/embedTheme.ts`), `Skipper.context` (personne, projet, portée, région, paramètres du bloc, thème),
 `Skipper.onContext`, et trois actions vers l'hôte exécutées par l'interface (`Skipper.navigate`, `Skipper.openSession`,
 `Skipper.summon`), plus `sharedPages/widget-client.js` qui mesure la hauteur (le bloc suit son contenu). Le cadre est
 rechargé quand les données de l'artefact changent. Un artefact se place dans toute région, **tuiles comprises** : il y
@@ -1461,15 +1478,15 @@ prend l'habit d'une tuile native (libellé = titre du bloc, lien « Ouvrir », h
 par `Skipper.context.region` et `html[data-region="tiles"]`, ne montre qu'un indicateur (une grande valeur, une ligne de
 détail) ; c'est ainsi qu'on met en tuile un chiffre qu'aucun bloc natif ne donne (chiffre d'affaires, inscriptions…). Épingler ne donne aucun droit : chaque personne voit le bloc si elle
 voit l'artefact ; pour l'équipe, l'artefact s'ouvre **aux membres du projet** (`SharedPage.projectAccess`, « Partager »
-› Accès général) et le serveur avertit sinon (`CockpitLayout.warnings`). **Pages personnalisées et onglets** (`cockpit/projectPages.ts`, table `project_pages` et colonne `projects.tabs`, migration
+› Accès général) et le serveur avertit sinon (`BoardLayout.warnings`). **Pages personnalisées et onglets** (`board/projectPages.ts`, table `project_pages` et colonne `projects.tabs`, migration
 `20261112T2050`) : une page personnalisée est un onglet de plus dans l'en-tête du projet (`/projects/<id>/p/<slug>`,
 `pages/ProjectCustomPage.tsx`) dont le contenu est l'agencement de la portée `project:<id>:page:<slug>`, vide au départ,
 avec les mêmes blocs que le tableau de bord et les artefacts épinglables (une page « Reporting client » peut n'être qu'un
-artefact en pleine largeur). Réglages › **Onglets et pages** (`cockpit/ProjectTabsCard.tsx`) : masquer les onglets natifs
+artefact en pleine largeur). Réglages › **Onglets et pages** (`board/ProjectTabsCard.tsx`) : masquer les onglets natifs
 inutiles (jamais le tableau de bord ni les réglages), les ordonner, créer, renommer et supprimer des pages ; l'en-tête
 (`ProjectHeader`, `lib/projectTabs.ts`) lit ce réglage par une requête légère en cache. API : `Project.pages`,
 `Project.tabs`, `createProjectPage`, `updateProjectPage`, `deleteProjectPage` (membres), `updateProjectTabs`
-(administrateurs) ; outils `cockpit.pages_list`, `page_create`, `page_update`, `page_delete`, `tabs`. L'export d'un projet
+(administrateurs) ; outils `board.pages_list`, `page_create`, `page_update`, `page_delete`, `tabs`. L'export d'un projet
 emporte onglets, pages et agencements partagés (sans les blocs artefacts, propres au serveur d'origine).
 
 **La boucle avec les agents** : le volet « Demander à un agent » du catalogue confie la demande au Product Manager du
@@ -2179,10 +2196,10 @@ un script node, python ou sh lancé dans l'environnement Docker du projet (`{ na
 code }`, sortie standard en JSON, sans identifiant du coffre), et un intervalle de **rafraîchissement automatique**
 (`refresh_minutes`, 5 minutes à 7 jours ; absent : à la demande), ou une **source `graphql`** (`{ name, type: "graphql", query,
 variables }`) : une requête de lecture sur l'API de Skipper, **vivante**, exécutée à chaque lecture de la page avec les droits
-de la personne qui regarde (`cockpit/liveSources.ts` : même schéma et même contexte que l'API, une opération `query`,
+de la personne qui regarde (`board/liveSources.ts` : même schéma et même contexte que l'API, une opération `query`,
 pas d'introspection, 8 niveaux et 80 champs au plus, cache de 15 s par personne et variables), jamais rafraîchie en base ;
 variables modèles `{{project.id}}`, `{{viewer.id}}`, `{{params.<clé>}}` (paramètres du bloc quand la page est épinglée
-dans un tableau de bord), `{{now}}`, `{{now-7d}}` (`cockpit/graphqlSource.ts`). Les sources SQL et scripts sont exécutées **au nom du
+dans un tableau de bord), `{{now}}`, `{{now-7d}}` (`board/graphqlSource.ts`). Les sources SQL et scripts sont exécutées **au nom du
 propriétaire** de l'artefact, dans la portée du coffre de son projet, l'une après l'autre, jamais deux fois en même
 temps pour un même artefact ; une source en échec garde ses dernières données. Le planificateur (tâche de
 l'instance meneuse, un passage par minute) rafraîchit les artefacts dont l'échéance est passée et qui ont été
@@ -2592,7 +2609,7 @@ Toutes les opérations exigent une session (cookie), sauf `me`. Les erreurs de d
 - `notifications(unreadOnly, limit)`, `unreadNotificationCount` ; `markNotificationRead(id)`, `markAllNotificationsRead` ; subscription `notificationCreated`
 - `Project.tasks(status)`, `tasks(projectId, status, priority, limit)`, `task(id)` ; `createTask`, `updateTask`, `deleteTask`, `startTaskSession(id, provider, config)`
 - `githubPullRequests(projectId, state, limit)`, `githubPullRequest(projectId, number, repo)`, `githubPullRequestDraft(projectId, worksessionId)` ; `createPullRequest(projectId, worksessionId, title, body, base, draft)`, `mergePullRequest(projectId, number, method, cleanup, repo)` ; `Task.branch`, `Task.pullRequest`
-- Cockpit configurable : `cockpitLayout(scope)` (agencement résolu, catalogue, `canEdit`), `cockpitLayoutHistory(scope)` ; `updateCockpitLayout(scope, layout, note)`, `resetCockpitLayout(scope)`, `restoreCockpitLayout(scope, version)`
+- Tableaux de bord configurables : `boardLayout(scope)` (agencement résolu, catalogue, `canEdit`), `boardLayoutHistory(scope)` ; `updateBoardLayout(scope, layout, note)`, `resetBoardLayout(scope)`, `restoreBoardLayout(scope, version)`
 - Pull requests suivies : `pullRequests(projectId, taskId, status, stage, limit)`, `pullRequest(id)`, `Task.pullRequests`, `Dashboard.pullRequests` ; `registerPullRequest(projectId, url, number, taskId, note)`, `updatePullRequest(id, input { status, note, taskId })`, `deletePullRequest(id)`, `syncPullRequests(projectId)`
 - `Project.worksessions`, `worksession(id)` avec `sessions` et `terminals` ; `createWorksession(projectId, branch?, name?, baseRef?, label?)`, `deleteWorksession(id, deleteBranch)` ; `CreateSessionInput.worksessionId`, `createTerminal(..., worksessionId)` (API technique : l'interface ne manipule que des sessions)
 - `Project.terminals`, `terminal(id)` ; `createTerminal(projectId, name)`, `closeTerminal(id)`, `deleteTerminal(id)` ; WebSocket `/terminals/<id>` (messages JSON `input`, `resize` / `data`, `exit`)

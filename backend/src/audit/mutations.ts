@@ -113,6 +113,7 @@ export const AUDITED: Record<string, MutationAudit> = {
   moveTask: { action: 'task.move', lookup: ['task', 'id'], details: (a) => ({ toProjectId: a.projectId }) },
   startTaskSession: { action: 'task.start_session', lookup: ['task', 'id'], details: (a, r) => ({ sessionId: r?.id, agentId: a.agentId, provider: a.provider }) },
   resumeTaskSession: { action: 'task.resume_session', lookup: ['task', 'id'], details: (_a, r) => ({ sessionId: r?.id }) },
+  dismissAutoTask: { action: 'task.dismiss_auto', lookup: ['task', 'id'] },
   // Projet.
   createProject: { action: 'project.create', projectFromResult: true, label: (_a, r) => r?.name },
   // Montant tel que saisi, dans l'unité d'affichage (crédits dans une cellule facturée : jamais d'USD).
@@ -218,15 +219,15 @@ export const AUDITED: Record<string, MutationAudit> = {
   updateConversation: { action: 'conversation.update', lookup: ['conversation', 'id'], details: (a) => ({ name: a.name, topic: a.topic }) },
   setConversationArchived: { action: 'conversation.archive', lookup: ['conversation', 'id'], details: (a) => ({ archived: a.archived }) },
   // Pages partagées : publication et ouverture à d'autres.
-  // Cockpit : agencements des tableaux de bord (le projet vient de result.projectId ; l'accueil d'une personne n'est pas inscrit).
-  updateCockpitLayout: { action: 'cockpit.update', target: 'cockpit', targetId: (a) => a.scope, label: (a) => a.scope, details: (a, r) => ({ note: a.note ?? null, version: r?.version, blocks: Array.isArray(a.layout?.blocks) ? a.layout.blocks.length : null }) },
-  resetCockpitLayout: { action: 'cockpit.reset', target: 'cockpit', targetId: (a) => a.scope, label: (a) => a.scope, details: (_a, r) => ({ version: r?.version }) },
-  pinArtifactToCockpit: { action: 'cockpit.pin', target: 'cockpit', targetId: (a) => a.scope, label: (a) => a.scope, details: (a, r) => ({ artifactId: a.artifactId, region: a.region ?? null, version: r?.version }) },
+  // Tableaux de bord : agencements (le projet vient de result.projectId ; l'accueil d'une personne n'est pas inscrit).
+  updateBoardLayout: { action: 'board.update', target: 'board', targetId: (a) => a.scope, label: (a) => a.scope, details: (a, r) => ({ note: a.note ?? null, version: r?.version, blocks: Array.isArray(a.layout?.blocks) ? a.layout.blocks.length : null }) },
+  resetBoardLayout: { action: 'board.reset', target: 'board', targetId: (a) => a.scope, label: (a) => a.scope, details: (_a, r) => ({ version: r?.version }) },
+  pinArtifactToBoard: { action: 'board.pin', target: 'board', targetId: (a) => a.scope, label: (a) => a.scope, details: (a, r) => ({ artifactId: a.artifactId, region: a.region ?? null, version: r?.version }) },
   createProjectPage: { action: 'project_page.create', project: 'projectId', label: (a) => a.title, details: (a, r) => ({ slug: r?.slug, icon: a.icon ?? null }) },
   updateProjectPage: { action: 'project_page.update', lookup: ['project_page', 'id'], details: (a) => ({ title: a.title ?? null, icon: a.icon ?? null, position: a.position ?? null }) },
   deleteProjectPage: { action: 'project_page.delete', lookup: ['project_page', 'id'] },
   updateProjectTabs: { action: 'project.tabs', project: 'projectId', lookup: ['project', 'projectId'], details: (a) => ({ tabs: a.tabs }) },
-  restoreCockpitLayout: { action: 'cockpit.restore', target: 'cockpit', targetId: (a) => a.scope, label: (a) => a.scope, details: (a, r) => ({ restored: a.version, version: r?.version }) },
+  restoreBoardLayout: { action: 'board.restore', target: 'board', targetId: (a) => a.scope, label: (a) => a.scope, details: (a, r) => ({ restored: a.version, version: r?.version }) },
   publishSharedPage: { action: 'page.publish', project: 'projectId', label: (a) => a.title, details: (a) => ({ path: a.path, pageId: a.pageId }) },
   updateSharedPage: { action: 'page.update', lookup: ['shared_page', 'id'], details: (a) => ({ input: a.input }) },
   addSharedPageMember: { action: 'page.share', lookup: ['shared_page', 'id'], details: (a) => ({ email: a.email, ...(a.invite ? { invite: true } : {}), ...(a.message ? { message: true } : {}), ...(a.notify === false ? { notify: false } : {}) }) },

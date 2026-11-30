@@ -1,5 +1,5 @@
 import { pool } from '../db/pool.js';
-import { projectPageService } from '../cockpit/projectPages.js';
+import { projectPageService } from '../board/projectPages.js';
 import { toJson } from '../db/json.js';
 import { contextRepository } from '../context/repository.js';
 import { contextService } from '../context/service.js';
@@ -42,7 +42,7 @@ export interface ImportReport {
 /** Toutes les données d'un projet à exporter (bibliothèque du projet seulement : pas celles de ses agents). */
 /** Agencements partagés du projet, par portée relative, sans les blocs artefacts (identifiants propres à ce serveur). */
 async function exportLayouts(projectId: string): Promise<{ scope: string; layout: unknown }[]> {
-  const { rows } = await pool.query<{ scope: string; layout: { v: number; blocks: { kind: string }[] } }>('SELECT scope, layout FROM cockpit_layouts WHERE project_id = $1 AND user_id IS NULL AND layout IS NOT NULL', [projectId]);
+  const { rows } = await pool.query<{ scope: string; layout: { v: number; blocks: { kind: string }[] } }>('SELECT scope, layout FROM board_layouts WHERE project_id = $1 AND user_id IS NULL AND layout IS NOT NULL', [projectId]);
   return rows.map((r) => ({ scope: r.scope.replace(`project:${projectId}`, 'project').replace(/^project:tasks$/, 'tasks').replace(/^project:page:/, 'page:'), layout: { ...r.layout, blocks: r.layout.blocks.filter((b) => b.kind !== 'artifact') } }));
 }
 
@@ -351,7 +351,7 @@ export async function importProjectArchive(projectId: string, archive: Buffer, o
           [projectId, rule.toolName, typeof rule.ruleContent === 'string' ? rule.ruleContent : null],
         );
       }
-      // Cockpit : onglets, pages personnalisées et agencements partagés (sans écraser une page ou un agencement déjà réglé ici).
+      // Tableaux de bord : onglets, pages personnalisées et agencements partagés (sans écraser une page ou un agencement déjà réglé ici).
       if (Array.isArray(p.pages)) {
         for (const pg of p.pages) {
           if (!pg || typeof pg.slug !== 'string' || typeof pg.title !== 'string') continue;
@@ -364,10 +364,10 @@ export async function importProjectArchive(projectId: string, archive: Buffer, o
           if (!l || typeof l.scope !== 'string' || !l.layout) continue;
           const scope = l.scope === 'project' ? `project:${projectId}` : l.scope === 'tasks' ? `project:${projectId}:tasks` : l.scope.startsWith('page:') ? `project:${projectId}:page:${l.scope.slice(5)}` : null;
           if (!scope) continue;
-          const exists = await client.query('SELECT 1 FROM cockpit_layouts WHERE scope = $1 AND user_id IS NULL', [scope]);
+          const exists = await client.query('SELECT 1 FROM board_layouts WHERE scope = $1 AND user_id IS NULL', [scope]);
           if (exists.rowCount) continue;
-          const inserted = await client.query<{ id: string }>('INSERT INTO cockpit_layouts (scope, project_id, layout, version) VALUES ($1, $2, $3::jsonb, 1) RETURNING id', [scope, projectId, JSON.stringify(l.layout)]);
-          await client.query('INSERT INTO cockpit_layout_versions (layout_id, version, layout, note) VALUES ($1, 1, $2::jsonb, $3)', [inserted.rows[0].id, JSON.stringify(l.layout), 'Import d’une archive']);
+          const inserted = await client.query<{ id: string }>('INSERT INTO board_layouts (scope, project_id, layout, version) VALUES ($1, $2, $3::jsonb, 1) RETURNING id', [scope, projectId, JSON.stringify(l.layout)]);
+          await client.query('INSERT INTO board_layout_versions (layout_id, version, layout, note) VALUES ($1, 1, $2::jsonb, $3)', [inserted.rows[0].id, JSON.stringify(l.layout), 'Import d’une archive']);
         }
       }
       report.settingsUpdated = true;

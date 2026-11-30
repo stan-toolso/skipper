@@ -8,9 +8,9 @@ import { useDialogs } from '../components/Dialogs';
 import PageLoading from '../components/PageLoading';
 import { AGENT, AGENT_ACTIVITY, DELETE_AGENT, SET_AGENT_DELEGATION, SET_AGENT_ENABLED, SET_AGENT_MANAGERS, UPDATE_AGENT, agentKindLabels, type Agent, type AgentActionInput, type AgentActivityData, type AgentKind, type AgentManagerRole } from '../graphql/agents';
 import { useAuth } from '../auth/AuthContext';
-import CockpitBoard, { CustomizeButton } from '../cockpit/CockpitBoard';
-import type { CockpitContext } from '../cockpit/registry';
-import { useCockpit } from '../cockpit/useCockpit';
+import BoardView, { CustomizeButton } from '../board/BoardView';
+import type { BoardContext } from '../board/registry';
+import { useBoard } from '../board/useBoard';
 import { PROJECT_MEMBERS, PROVIDERS, type ProjectMember, type Provider } from '../graphql/operations';
 import { formatCost, sessionStatusLabels, taskStatusLabels, timeAgo } from '../lib/humanize';
 import { usePollingQuery } from '../lib/usePollingQuery';
@@ -522,8 +522,8 @@ function ManagersCard({ agent }: { agent: Agent }) {
 function ActivitySection({ agent }: { agent: Agent }) {
   const { data, loading } = usePollingQuery<AgentActivityData>(AGENT_ACTIVITY, { variables: { id: agent.id, limit: 50 }, pollInterval: 10_000 });
   const { user, costUnit } = useAuth();
-  const cockpit = useCockpit(`agent:${agent.id}`);
-  const ctx: CockpitContext = {
+  const board = useBoard(`agent:${agent.id}`);
+  const ctx: BoardContext = {
     kind: 'agent',
     viewer: user,
     showCostTile: costUnit === 'CREDIT' || Boolean(user?.isSuperAdmin),
@@ -534,12 +534,12 @@ function ActivitySection({ agent }: { agent: Agent }) {
   };
   return (
     <>
-      {!cockpit.editing && (
+      {!board.editing && (
         <div className="d-flex justify-content-end mb-2">
-          <CustomizeButton cockpit={cockpit} />
+          <CustomizeButton board={board} />
         </div>
       )}
-      {cockpit.layout ? <CockpitBoard cockpit={cockpit} ctx={ctx} scopeLabel={`la fiche de ${agent.name}`} /> : <div className="small text-secondary">Chargement…</div>}
+      {board.layout ? <BoardView board={board} ctx={ctx} scopeLabel={`la fiche de ${agent.name}`} /> : <div className="small text-secondary">Chargement…</div>}
     </>
   );
 }
