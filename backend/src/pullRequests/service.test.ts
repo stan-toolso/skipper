@@ -264,6 +264,18 @@ describe('étapes et références', () => {
     expect(parsePullRequestRef('https://github.com/acme/app/pull/7')).toBe(7);
     expect(parsePullRequestRef('pr1')).toBeNull();
   });
+
+  it("reconnaît l'URL d'une PR d'une forge Forgejo distante (FORGEJO_REMOTES)", async () => {
+    const { config } = await import('../config.js');
+    const saved = config.forgejo.remotes;
+    config.forgejo.remotes = [{ url: 'https://skipper-2.example/forge', token: 't' }];
+    try {
+      expect(parsePullRequestUrl('https://skipper-2.example/forge/skipper/skipper/pulls/12')).toEqual({ owner: 'skipper', name: 'skipper', number: 12 });
+      expect(parsePullRequestUrl('https://autre.example/forge/skipper/skipper/pulls/12')).toBeNull();
+    } finally {
+      config.forgejo.remotes = saved;
+    }
+  });
 });
 
 describe('recordGithub', () => {
