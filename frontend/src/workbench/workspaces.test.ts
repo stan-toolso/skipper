@@ -199,6 +199,9 @@ describe('tâches dans la sidebar', () => {
     expect(sidebarTaskVisible(ws({ status: 'TODO' }, s('QUEUED')), null)).toBe(true);
     expect(sidebarTaskVisible(ws({ status: 'DONE' }, s('COMPLETED')), pr('MERGED'))).toBe(false);
     expect(sidebarTaskVisible(ws({ status: 'DONE' }, s('COMPLETED')), pr('TO_MERGE'))).toBe(true); // terminée mais à livrer
+    expect(sidebarTaskVisible(ws({ status: 'DONE' }, s('COMPLETED')), pr('PENDING'))).toBe(false); // restes non commités après la fusion
+    expect(sidebarTaskVisible(ws({ status: 'DONE' }, s('COMPLETED')), pr('DRAFT'))).toBe(false);
+    expect(sidebarTaskVisible(ws({ status: 'TODO' }, s('COMPLETED')), pr('PENDING'))).toBe(true); // à faire mais déjà commencée
     expect(sidebarTaskVisible(ws({ status: 'CANCELLED' }, s('COMPLETED')), pr('PENDING'))).toBe(false);
     expect(sidebarTaskVisible(ws({ status: 'CANCELLED' }, s('COMPLETED', null, 1)), null)).toBe(true); // une demande attend
     expect(sidebarTaskVisible(ws({ status: 'DONE' }, s('COMPLETED')), null, { current: true })).toBe(true);

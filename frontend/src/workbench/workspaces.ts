@@ -453,8 +453,9 @@ const sessionsOfTask = (ws: Pick<Workspace, 'sessions'>, siblings: Pick<Workspac
 /**
  * Une tâche figure dans la sidebar tant qu'elle est en cours ou qu'elle attend une intervention : une de ses sessions
  * tourne ou attend une réponse ; elle est en cours sans date de réveil (au travail, ou agent arrêté : à traiter) ;
- * sa pull request attend (en préparation, brouillon, à fusionner) et elle n'est pas annulée. Une tâche à faire, en
- * attente d'une date, terminée et fusionnée, ou annulée, n'y est plus (elle reste dans la page Tâches). La tâche de la
+ * sa pull request attend (en préparation, brouillon, à fusionner ; à fusionner seulement pour une tâche terminée) et
+ * elle n'est pas annulée. Une tâche à faire, en attente d'une date, terminée (même avec des fichiers restés sur sa
+ * branche), ou annulée, n'y est plus (elle reste dans la page Tâches). La tâche de la
  * page affichée reste visible.
  */
 export function sidebarTaskVisible(ws: Pick<Workspace, 'task' | 'sessions'>, pr: { stage: SidebarPrStage } | null | undefined, opts: { siblings?: Pick<Workspace, 'sessions'>[]; current?: boolean } = {}): boolean {
@@ -465,6 +466,9 @@ export function sidebarTaskVisible(ws: Pick<Workspace, 'task' | 'sessions'>, pr:
   if (sessions.some((s) => s.pendingRequestCount > 0 || s.status === 'RUNNING' || s.status === 'QUEUED' || s.status === 'PENDING')) return true;
   if (task.status === 'CANCELLED') return false;
   if (task.status === 'IN_PROGRESS' && !task.waitingSince) return true;
+  // Une tâche terminée ne revient que pour une PR à fusionner : des fichiers laissés sur sa branche après la fusion
+  // (maquettes, essais) font une PR « en préparation » qui n'attend personne.
+  if (task.status === 'DONE') return pr?.stage === 'TO_MERGE';
   return Boolean(pr && (pr.stage === 'PENDING' || pr.stage === 'DRAFT' || pr.stage === 'TO_MERGE'));
 }
 
