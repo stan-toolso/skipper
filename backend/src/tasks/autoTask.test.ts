@@ -14,7 +14,7 @@ const m = vi.hoisted(() => ({
   taskUpdates: [] as Array<[string, Record<string, unknown>]>,
   created: [] as Array<Record<string, unknown>>,
   notices: [] as Array<[string, string, Record<string, unknown>]>,
-  notes: [] as Array<[string, string]>,
+  notes: [] as Array<[string, string, { keep?: boolean } | undefined]>,
   pending: null as { id: string; taskId: string | null } | null,
   prUpdates: [] as Array<[string, Record<string, unknown>]>,
   seq: 0,
@@ -89,7 +89,7 @@ vi.mock('../sessions/repository.js', () => ({
 vi.mock('../sessions/service.js', () => ({
   sessionService: {
     addSystemNotice: async (id: string, message: string, extra: Record<string, unknown>) => void m.notices.push([id, message, extra]),
-    notify: async (id: string, text: string) => void m.notes.push([id, text]),
+    notify: async (id: string, text: string, opts?: { keep?: boolean }) => void m.notes.push([id, text, opts]),
   },
 }));
 vi.mock('../users/service.js', () => ({
@@ -148,6 +148,18 @@ describe('taskForWork', () => {
     expect(m.notes[0][0]).toBe('s1');
     expect(m.notes[0][1]).toContain('[Tâche créée]');
     expect(m.notes[0][1]).toContain('tasks.update');
+    expect(m.notes[0][2]).toEqual({ keep: true });
+    expect(m.created[0].description ?? '').toBe('');
+  });
+
+  it('session qui a fini son tour (fichiers vus après coup) : la note lui est gardée pour sa prochaine instruction', async () => {
+    const w = ws();
+    m.worksessions.push(w);
+    m.sessions.push(session({ status: 'completed' }));
+    const t = await taskForWork(project, w, work);
+    expect(t!.sessionId).toBe('s1');
+    expect(m.notes).toHaveLength(1);
+    expect(m.notes[0]).toEqual(['s1', expect.stringContaining('[Tâche créée]'), { keep: true }]);
   });
 
   it('sans session en cours : la tâche prend le libellé du dossier, reçoit la branche, et personne n’est prévenu', async () => {

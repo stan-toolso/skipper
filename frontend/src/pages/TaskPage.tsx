@@ -104,7 +104,8 @@ export default function TaskPage() {
   // Le fil s'écrit sauf pour un lecteur ; tant que le rôle n'est pas connu, la saisie est montrée (le serveur tranche).
   const canPost = !target || target.myRole !== 'VIEWER';
   // Ouverte par une session : signée par qui la pilote, le titre de la session n'est qu'un repli.
-  const openedBy = task.createdBySession?.owner?.name ?? task.createdBySession?.name ?? task.reporter?.name ?? task.reporter?.email ?? (task.createdByType === 'agent' ? 'Un agent' : 'Quelqu’un');
+  // Créée d'office au premier fichier modifié : c'est Skipper qui l'a ouverte (aucune session ni personne n'en est l'auteur).
+  const openedBy = task.autoCreated ? 'Skipper' : task.createdBySession?.owner?.name ?? task.createdBySession?.name ?? task.reporter?.name ?? task.reporter?.email ?? (task.createdByType === 'agent' ? 'Un agent' : 'Quelqu’un');
 
   return (
     <>

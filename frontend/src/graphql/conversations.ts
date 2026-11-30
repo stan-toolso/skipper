@@ -313,6 +313,7 @@ export const TASK_THREAD_OPENING = gql`
       status
       summary
       description
+      autoCreated
       createdAt
       createdByType
       createdBySession {
