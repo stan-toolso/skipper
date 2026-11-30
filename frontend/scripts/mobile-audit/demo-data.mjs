@@ -549,7 +549,7 @@ function task(p, title, status, priority, opts = {}) {
 }
 const T = {
   tarifs: task(P.site, 'Refondre la page tarifs (offres, comparatif, FAQ)', 'IN_PROGRESS', 'HIGH', { sessions: [S.tarifs], assignee: U.me, tags: ['site', 'design'], due: day(3), state: 'review', summary: 'Rendre la page tarifs lisible en un coup d’œil : trois offres en cartes, un comparatif détaillé et une FAQ, pour réduire les questions au support avant achat.' }),
-  contact: task(P.site, 'Le formulaire de contact déborde sur iPhone SE', 'IN_PROGRESS', 'MEDIUM', { sessions: [S.contact], assignee: U.me, tags: ['mobile', 'bug'], summary: 'Sur les petits écrans (iPhone SE), le formulaire de contact sort de la page : le ramener dans la largeur de l’écran.' }),
+  contact: task(P.site, 'Le formulaire de contact déborde sur iPhone SE', 'IN_PROGRESS', 'MEDIUM', { sessions: [S.contact, S.blog, S.release], assignee: U.me, tags: ['mobile', 'bug'], summary: 'Sur les petits écrans (iPhone SE), le formulaire de contact sort de la page : le ramener dans la largeur de l’écran.' }),
   // Créée d'office par Skipper au premier fichier modifié par la session « bandeau cookies » (titre déjà précisé par l'agent).
   cookies: task(P.site, 'Bandeau cookies conforme CNIL', 'IN_PROGRESS', 'MEDIUM', { sessions: [S.cookies], assignee: U.me, age: 5, updated: 0, autoCreated: true, summary: 'Refus en un clic et traceurs chargés après le choix.', description: '' }),
   seo: task(P.site, 'Balises Open Graph pour les articles du blog', 'TODO', 'LOW', { tags: ['seo'], byAgent: true, reporter: U.chris, state: 'triage' }),

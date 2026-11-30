@@ -1683,6 +1683,46 @@ export const RESTORE_CONTEXT_INSTRUCTION_VERSION = gql`
   }
 `;
 
+/** Session liée à une tâche, telle que la sous-barre du dossier de la tâche l'affiche en onglet. */
+export interface TaskTabSession {
+  id: string;
+  name: string;
+  status: SessionStatus;
+  activity: SessionActivity | null;
+  pendingRequestCount: number;
+  archivedAt: string | null;
+  owner: { id: string; name: string } | null;
+  worksession: { id: string; branch: string } | null;
+}
+
+/**
+ * Sessions liées à une tâche (en charge, passées par elle, archivées comprises) : lue par la sous-barre du dossier
+ * de la tâche ouverte seulement, pas par la sidebar (une requête par tâche sinon).
+ */
+export const TASK_TAB_SESSIONS = gql`
+  query TaskTabSessions($id: ID!) {
+    task(id: $id) {
+      id
+      sessions {
+        id
+        name
+        status
+        activity
+        pendingRequestCount
+        archivedAt
+        owner {
+          id
+          name
+        }
+        worksession {
+          id
+          branch
+        }
+      }
+    }
+  }
+`;
+
 /**
  * Explorateur de la sidebar : projets, leurs sessions (chacune avec son dossier de travail — la work session, notion
  * technique que l'interface ne montre pas) et leurs terminaux.
