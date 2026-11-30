@@ -96,10 +96,8 @@ async function createAutoTask(project: Project, ws: Worksession, work: LocalBran
       status: 'in_progress',
       sessionId: session?.id ?? null,
       assignee: await pilotOf(session),
-      description: [
-        `Tâche créée par Skipper quand ${session ? `la session « ${session.name} »` : 'une session'} a modifié des fichiers sur la branche \`${work.branch}\` : une tâche = une branche = une pull request.`,
-        'Le titre est provisoire : l’agent le précise, ou une personne modifie la tâche. « Ce n’est pas une tâche » (dans la session) l’annule et détache le dossier.',
-      ].join('\n\n'),
+      // Pas de description générique : le bandeau de la tâche explique déjà qu'elle a été créée d'office, et un texte
+      // passe-partout se lisait comme la description de la tâche. L'agent la précise (title, summary) ou une personne.
       autoCreated: true,
     },
     SKIPPER,
@@ -110,7 +108,9 @@ async function createAutoTask(project: Project, ws: Worksession, work: LocalBran
   log.info(`[tasks] tâche ${task.id} créée d'office pour la branche ${work.branch} (${project.slug})${session ? `, session ${session.id}` : ''}`);
   if (session) {
     await sessionService.addSystemNotice(session.id, `Tâche créée pour cette branche : « ${task.title} »`, { reason: 'task_auto_created', taskId: task.id, title: task.title, branch: work.branch }).catch(() => undefined);
-    if (session.status === 'running') await sessionService.notify(session.id, autoTaskNote(withBranch, work.branch)).catch((err) => log.warn(`[tasks] note non remise à la session ${session.id} : ${(err as Error).message}`));
+    // La synchronisation du travail local voit souvent les fichiers après la fin du tour : la note est alors gardée et
+    // remise avec la prochaine instruction de la session (sinon elle était perdue et le titre restait provisoire).
+    await sessionService.notify(session.id, autoTaskNote(withBranch, work.branch), { keep: true }).catch((err) => log.warn(`[tasks] note non remise à la session ${session.id} : ${(err as Error).message}`));
   }
   return withBranch;
 }

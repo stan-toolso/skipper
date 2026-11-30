@@ -55,14 +55,14 @@ vi.mock('./providers/registry.js', () => ({ getProvider: () => providers.current
  * (commande de fond en cours) ; stop() le termine tout de suite.
  */
 function lingeringProvider() {
-  const runs: { id: string; message: string | undefined; received: string[]; finish: () => void; closed: boolean }[] = [];
+  const runs: { id: string; message: string | undefined; preamble: string | null; received: string[]; finish: () => void; closed: boolean }[] = [];
   const provider: SessionProvider = {
     type: 'fake',
     describe: () => ({ type: 'fake', label: 'fake', description: '', interactive: true, configFields: [] }),
     async start(ctx) {
       let resolve!: (r: RunResult) => void;
       const done = new Promise<RunResult>((r) => (resolve = r));
-      const run = { id: ctx.session.id, message: ctx.initialMessage ?? undefined, received: [] as string[], finish: () => resolve({ exitCode: 0 }), closed: false };
+      const run = { id: ctx.session.id, message: ctx.initialMessage ?? undefined, preamble: ctx.initialPreamble ?? null, received: [] as string[], finish: () => resolve({ exitCode: 0 }), closed: false };
       runs.push(run);
       await ctx.setActivity('busy');
       return {
@@ -140,5 +140,30 @@ describe('instruction pendant la fin de la session', () => {
     await sessionService.sendMessage(s.id, 'suite');
     expect(fake.runs).toHaveLength(1);
     expect(fake.runs[0].received).toEqual(['suite']);
+  });
+});
+
+describe('note gardée pour une session qui ne tourne pas', () => {
+  it('notify avec keep la garde dans la session et la remet avec la prochaine instruction, une seule fois', async () => {
+    const { sessionService } = await load();
+    const fake = lingeringProvider();
+    providers.current = fake.provider;
+    const s = await sessionService.create({ projectId: 'p', worksessionId: 'w1', name: 's', provider: 'fake', prompt: 'travaille' });
+    await settle();
+    fake.runs[0].finish();
+    await settle();
+    expect(session(s.id).status).not.toBe('running');
+
+    await sessionService.notify(s.id, 'note perdue');
+    await sessionService.notify(s.id, '[Tâche créée] précise le titre', { keep: true });
+    expect(session(s.id).config).toEqual({ pendingNotes: ['[Tâche créée] précise le titre'] });
+
+    await sessionService.sendMessage(s.id, 'suite');
+    await settle();
+    expect(fake.runs).toHaveLength(2);
+    expect(fake.runs[1].message).toBe('suite');
+    expect(fake.runs[1].preamble).toBe('[Tâche créée] précise le titre');
+    expect(session(s.id).config).toEqual({});
+    expect(store.events.filter((e) => e.type === 'task_note').map((e) => e.payload.text)).toEqual(['[Tâche créée] précise le titre']);
   });
 });

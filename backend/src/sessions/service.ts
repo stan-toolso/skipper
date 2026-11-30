@@ -209,6 +209,27 @@ async function settleIdleInterrupted(id: string, message: string, reason: string
   return publishSession(await sessionRepository.update(id, { status: 'completed', activity: null }));
 }
 
+/** Notes discrètes gardées pour la prochaine instruction d'une session qui ne tournait pas (`notify` avec `keep`). */
+const PENDING_NOTES_KEY = 'pendingNotes';
+const MAX_PENDING_NOTES = 10;
+
+function pendingNotesOf(config: Record<string, unknown> | null | undefined): string[] {
+  const notes = config?.[PENDING_NOTES_KEY];
+  return Array.isArray(notes) ? notes.filter((n): n is string => typeof n === 'string' && n.trim() !== '') : [];
+}
+
+function withoutPendingNotes(config: Record<string, unknown>): Record<string, unknown> {
+  const { [PENDING_NOTES_KEY]: _dropped, ...rest } = config ?? {};
+  return rest;
+}
+
+async function keepNote(id: string, text: string): Promise<void> {
+  const session = await sessionRepository.findById(id);
+  if (!session || session.archivedAt) return;
+  const notes = [...pendingNotesOf(session.config), text].slice(-MAX_PENDING_NOTES);
+  await sessionRepository.update(id, { config: { ...session.config, [PENDING_NOTES_KEY]: notes } });
+}
+
 /**
  * Instruction arrivée pendant la fin d'une session dont le processus vit encore (il ne lit plus ses instructions) :
  * l'ancien processus est arrêté comme pour un redémarrage, puis la session est relancée sur la même conversation avec
@@ -698,15 +719,18 @@ export const sessionService = {
     idleSince.delete(id);
 
     const emit = (type: string, payload: Record<string, unknown> = {}) => emitEvent(id, type, payload);
+    const pendingNotes = pendingNotesOf(session.config);
 
     let started: Session;
     try {
       if (session.status === 'queued') {
         await emit('system', { message: `Place libérée : la session démarre après ${formatWait(Date.now() - (session.queuedAt?.getTime() ?? Date.now()))} d'attente`, notice: true, reason: 'queue_start' });
       }
+      const baseConfig = constrainedConfig ?? session.config;
       started = await publishSession(
-        await sessionRepository.update(id, { status: 'running', activity: 'busy', startedAt: new Date(), endedAt: null, exitCode: null, error: null, queuedAt: null, queuedStart: null, resumeDigest: null, instanceId: instanceRegistry.id, parkedAt: null, ...(constrainedConfig ? { config: constrainedConfig } : {}) }),
+        await sessionRepository.update(id, { status: 'running', activity: 'busy', startedAt: new Date(), endedAt: null, exitCode: null, error: null, queuedAt: null, queuedStart: null, resumeDigest: null, instanceId: instanceRegistry.id, parkedAt: null, ...(constrainedConfig || pendingNotes.length ? { config: withoutPendingNotes(baseConfig) } : {}) }),
       );
+      for (const text of pendingNotes) await emit('task_note', { text });
     } catch (err) {
       slots.delete(id);
       this.drainQueue();
@@ -728,8 +752,9 @@ export const sessionService = {
         cwd,
         initialMessage: initialMessage ?? session.prompt,
         initialAttachments: initialMessage === undefined ? session.promptAttachments : attachments,
-        // Conversation remise à zéro « en gardant un résumé » : le résumé accompagne la première instruction (une seule fois).
-        initialPreamble: session.externalId ? null : session.resumeDigest,
+        // Conversation remise à zéro « en gardant un résumé » : le résumé accompagne la première instruction (une seule
+        // fois), comme les notes gardées pendant que la session ne tournait pas (`notify` avec `keep`).
+        initialPreamble: [session.externalId ? null : session.resumeDigest, ...pendingNotes].filter(Boolean).join('\n\n') || null,
         initialAuthor: opts.author ?? (initialMessage === undefined ? await promptAuthor(session) : SYSTEM_AUTHOR),
         emit,
         setExternalId: async (externalId) => {
@@ -987,15 +1012,16 @@ export const sessionService = {
    * Note discrète pour l'agent (changement d'une tâche reliée qui ne s'adresse pas à lui) : elle ne lui ouvre pas de
    * tour ; le provider la remet avec le résultat de ses prochains outils ou avec sa prochaine instruction. Le
    * transcript en garde un événement `task_note`, replié dans l'interface. Sans processus (session terminée, garée),
-   * la note est perdue : la session relira ses tâches au prochain démarrage (prompt système). Un provider qui ne sait
-   * pas prendre de note reçoit le texte comme une instruction.
+   * la note est perdue (la session relira ses tâches au prochain démarrage, prompt système), sauf avec `keep` : elle
+   * est alors gardée dans la session (`config.pendingNotes`) et remise avec sa prochaine instruction (`start`). Un
+   * provider qui ne sait pas prendre de note reçoit le texte comme une instruction.
    */
-  async notify(id: string, text: string): Promise<void> {
+  async notify(id: string, text: string, opts: { keep?: boolean } = {}): Promise<void> {
     const handle = running.get(id);
     if (!handle) {
-      if (!instanceRegistry.hasPeers()) return;
-      const holder = await instanceRegistry.holder((await sessionRepository.findById(id))?.instanceId);
-      if (holder) await callInstance(holder, 'session.notify', { id, text });
+      const holder = instanceRegistry.hasPeers() ? await instanceRegistry.holder((await sessionRepository.findById(id))?.instanceId) : null;
+      if (holder) await callInstance(holder, 'session.notify', { id, text, keep: Boolean(opts.keep) });
+      else if (opts.keep) await keepNote(id, text);
       return;
     }
     if (!handle.notify) {

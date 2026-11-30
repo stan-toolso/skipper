@@ -14,6 +14,7 @@ interface Data {
     status: string;
     summary: string | null;
     description: string;
+    autoCreated: boolean;
     createdAt: string;
     createdByType: string;
     createdBySession: { id: string; name: string; owner: { id: string; name: string } | null } | null;
@@ -32,7 +33,7 @@ export default function ConversationTaskThread({ taskId, canWrite }: { taskId: s
   const task = data?.task;
   if (data && !task) return <div className="text-secondary p-3">Tâche introuvable.</div>;
   if (!task) return null;
-  const openedBy = task.createdBySession?.owner?.name ?? task.createdBySession?.name ?? task.reporter?.name ?? task.reporter?.email ?? (task.createdByType === 'agent' ? 'Un agent' : 'Quelqu’un');
+  const openedBy = task.autoCreated ? 'Skipper' : task.createdBySession?.owner?.name ?? task.createdBySession?.name ?? task.reporter?.name ?? task.reporter?.email ?? (task.createdByType === 'agent' ? 'Un agent' : 'Quelqu’un');
   return (
     <>
       <div className="ch-head">

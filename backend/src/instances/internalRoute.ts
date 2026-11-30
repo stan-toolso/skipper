@@ -15,7 +15,7 @@ const MAX_BODY = 1_000_000;
 /** Actions qu'une autre instance du backend peut demander à celle-ci (sur ce qu'elle tient). */
 const actions: Record<string, (body: Record<string, unknown>) => Promise<unknown>> = {
   'session.message': (b) => sessionService.sendMessage(String(b.id), String(b.text), null, { attachments: (b.attachments as Attachment[]) ?? [], author: parseAuthor(b.author) }),
-  'session.notify': (b) => sessionService.notify(String(b.id), String(b.text)),
+  'session.notify': (b) => sessionService.notify(String(b.id), String(b.text), { keep: b.keep === true }),
   'session.start': (b) => sessionService.start(String(b.id), typeof b.message === 'string' ? b.message : undefined, (b.attachments as Attachment[]) ?? [], { author: parseAuthor(b.author) }),
   'session.interrupt': (b) => sessionService.interrupt(String(b.id)),
   'session.end': (b) => sessionService.end(String(b.id)),
