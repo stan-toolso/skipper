@@ -435,6 +435,8 @@ type Task {
   resumableSession: Session
   "Toutes les sessions passées par la tâche (archivées comprises), la plus récemment reliée d'abord."
   sessions: [Session!]!
+  "Tâche récurrente (planification) dont une exécution a créé cette tâche ; null sinon."
+  schedule: SessionSchedule
   "Coût attribué à la tâche (unité d'affichage : crédits dans une cellule facturée). Chaque tour d'une session est réparti à parts égales entre les tâches auxquelles elle était reliée à ce moment."
   costUsd: Float!
   "Part du coût de chaque session dans celui de la tâche, la plus coûteuse d'abord."
@@ -4052,7 +4054,7 @@ enum ScheduleArchivePolicy {
   NEVER
 }
 
-"Planification : objet rattaché à un projet, distinct des sessions. À chaque échéance de l'expression cron, elle lance une nouvelle session indépendante (son propre dossier de travail) avec ses réglages, qui reçoit l'instruction."
+"Planification de tâche (tâche récurrente) : objet rattaché à un projet. À chaque échéance de l'expression cron, elle crée une tâche (« <nom> · <date> », l'instruction en description, sa priorité et ses étiquettes) et la confie à une nouvelle session avec ses réglages, dans le dossier et la branche de la tâche."
 type SessionSchedule {
   id: ID!
   "Nom affiché de la planification : le sien, sinon le début de l'instruction."
@@ -4091,6 +4093,10 @@ type SessionSchedule {
   monthlyBudgetUsd: Float
   "Consommation du mois de ses exécutions (unité d'affichage)."
   monthUsd: Float!
+  "Priorité de la tâche créée à chaque exécution."
+  taskPriority: TaskPriority!
+  "Étiquettes de la tâche créée à chaque exécution."
+  taskTags: [String!]!
   nextRunAt: DateTime
   lastRunAt: DateTime
   "Compte rendu de la dernière exécution : terminée (durée, coût), ignorée (raison) ou en erreur."
@@ -4140,6 +4146,8 @@ type ScheduleRun {
   answer: String
   "Session créée pour cette exécution (null : ignorée, manquée, ou session non créée)."
   session: Session
+  "Tâche créée pour cette exécution (null : ignorée, manquée, exécution d'avant les tâches récurrentes ou tâche supprimée)."
+  task: Task
 }
 
 input SessionScheduleInput {
@@ -4164,6 +4172,10 @@ input SessionScheduleInput {
   maxRunUsd: Float
   "Budget mensuel de la planification, dans l'unité d'affichage (absent : inchangé ; null ou 0 : retiré)."
   monthlyBudgetUsd: Float
+  "Priorité de la tâche de chaque exécution (absent : inchangée ; à la création : MEDIUM)."
+  taskPriority: TaskPriority
+  "Étiquettes de la tâche de chaque exécution (absent : inchangées)."
+  taskTags: [String!]
   "Lance désormais les exécutions au nom de cet agent du projet (ses comptes, son budget ; la personne connectée devient la demandeuse) ; chaîne vide : au nom de la personne connectée. Absent : propriétaire inchangé."
   agentId: ID
 }
@@ -4197,6 +4209,10 @@ input CreateScheduleInput {
   monthlyBudgetUsd: Float
   "Agent de projet propriétaire des exécutions (ses comptes, son budget)."
   agentId: ID
+  "Priorité de la tâche de chaque exécution (absent : inchangée ; à la création : MEDIUM)."
+  taskPriority: TaskPriority
+  "Étiquettes de la tâche de chaque exécution (absent : inchangées)."
+  taskTags: [String!]
 }
 
 enum ScheduleToolSuggestionSource {

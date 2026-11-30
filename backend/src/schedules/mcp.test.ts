@@ -33,7 +33,7 @@ vi.mock('./service.js', () => ({
     get: async (id: string) => h.schedules.get(id) ?? null,
     listForProjects: async (ids: string[]) => [...h.schedules.values()].filter((s) => ids.includes((s as SessionSchedule).projectId)),
     listRuns: async () => [
-      { id: 'r1', scheduleId: 's1', runSessionId: 'sess1', trigger: 'schedule', triggeredBy: null, status: 'done', scheduledFor: null, startedAt: new Date('2026-11-12T08:00:00Z'), finishedAt: null, costUsd: 0.5, durationMs: 60_000, message: null, answer: null, startEventId: null },
+      { id: 'r1', scheduleId: 's1', runSessionId: 'sess1', taskId: null, trigger: 'schedule', triggeredBy: null, status: 'done', scheduledFor: null, startedAt: new Date('2026-11-12T08:00:00Z'), finishedAt: null, costUsd: 0.5, durationMs: 60_000, message: null, answer: null, startEventId: null },
     ],
     preview: () => [new Date('2026-11-14T08:00:00Z')],
     create: async (input: Record<string, unknown>, owner: unknown) => {
@@ -77,6 +77,8 @@ function schedule(over: Partial<SessionSchedule> = {}): SessionSchedule {
     allowedTools: [],
     maxRunUsd: null,
     monthlyBudgetUsd: null,
+    taskPriority: 'medium',
+    taskTags: [],
     nextRunAt: new Date('2026-11-14T07:00:00Z'),
     lastRunAt: null,
     lastResult: null,
@@ -204,5 +206,12 @@ describe('scheduleInput', () => {
   it('garde la politique d’archivage en place quand seul le délai change', () => {
     const existing = schedule({ archivePolicy: 'after_delay', archiveAfterMinutes: 30 });
     expect(scheduleInput({ archive_after_minutes: 60 }, existing)).toMatchObject({ archivePolicy: 'after_delay', archiveAfterMinutes: 60 });
+  });
+  it('transmet la priorité et les étiquettes des tâches seulement quand elles sont données', () => {
+    const existing = schedule({});
+    expect(scheduleInput({ priority: 'high', tags: ['rapport'] }, existing)).toMatchObject({ taskPriority: 'high', taskTags: ['rapport'] });
+    const input = scheduleInput({ name: 'Autre' }, existing);
+    expect(input).not.toHaveProperty('taskPriority');
+    expect(input).not.toHaveProperty('taskTags');
   });
 });

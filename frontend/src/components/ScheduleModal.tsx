@@ -18,7 +18,10 @@ import {
   type SessionSchedule,
 } from '../graphql/operations';
 import { browserTimeZone, buildCron, cronPresetLabels as presetLabels, describeCron, detectCronPreset as detectPreset, weekdayLabels, type CronPreset as Preset } from '../lib/cron';
-import { costUnitLabel, formatCost, permissionModeShortLabels } from '../lib/humanize';
+import { costUnitLabel, formatCost, permissionModeShortLabels, taskPriorityLabels } from '../lib/humanize';
+import { TASK_TAGS } from '../graphql/tasks';
+import type { TaskPriority } from '../graphql/operations';
+import TagsInput from './TagsInput';
 import { modelOptions } from '../lib/models';
 import AgentAvatar from './AgentAvatar';
 import { useDialogs } from './Dialogs';
@@ -108,6 +111,8 @@ export default function ScheduleModal({ schedule, projects = [], defaults, onClo
   const archiveAfterMinutes = Math.round(Number(delayAmount) * UNIT_MINUTES[delayUnit]);
   const archiveValid = archivePolicy !== 'AFTER_DELAY' || (Number.isFinite(archiveAfterMinutes) && archiveAfterMinutes >= 1 && archiveAfterMinutes <= 90 * 1440);
   const [allowedTools, setAllowedTools] = useState<string[]>(existing?.allowedTools ?? []);
+  const [taskPriority, setTaskPriority] = useState<TaskPriority>(existing?.taskPriority ?? 'MEDIUM');
+  const [taskTags, setTaskTags] = useState<string[]>(existing?.taskTags ?? []);
   const [maxRunText, setMaxRunText] = useState(existing?.maxRunUsd ? String(existing.maxRunUsd) : '');
   const [monthlyText, setMonthlyText] = useState(existing?.monthlyBudgetUsd ? String(existing.monthlyBudgetUsd) : '');
   const maxRunUsd = parseAmount(maxRunText);
@@ -139,6 +144,8 @@ export default function ScheduleModal({ schedule, projects = [], defaults, onClo
   const asAgent = agents.find((a) => a.id === ownerChoice) ?? null;
   // Propriétaire actuel quand c'est une autre personne : gardé tant qu'on ne choisit pas un agent.
   const otherPerson = existing && !existing.agent && existing.owner && existing.owner.id !== user?.id ? existing.owner : null;
+
+  const { data: tagsData } = useQuery<{ taskTags: string[] }>(TASK_TAGS, { variables: { projectId: targetProjectId }, skip: !targetProjectId });
 
   const cron = buildCron(preset, time, weekday, monthDay, custom);
   const [loadPreview, preview] = useLazyQuery<{ scheduleNextRuns: string[] }>(SCHEDULE_NEXT_RUNS, { fetchPolicy: 'network-only' });
@@ -176,6 +183,8 @@ export default function ScheduleModal({ schedule, projects = [], defaults, onClo
       archivePolicy,
       archiveAfterMinutes: archivePolicy === 'AFTER_DELAY' ? archiveAfterMinutes : null,
       allowedTools,
+      taskPriority,
+      taskTags,
       maxRunUsd,
       monthlyBudgetUsd,
       // Valeur vide : réglage retiré (défaut du projet ou du propriétaire).
@@ -215,12 +224,12 @@ export default function ScheduleModal({ schedule, projects = [], defaults, onClo
         <Modal.Header closeButton={!busy}>
           <Modal.Title className="h5 mb-0">
             <i className="bi bi-alarm me-2" />
-            {creating ? 'Nouvelle planification' : `Planification « ${existing.name} »`}
+            {creating ? 'Nouvelle tâche récurrente' : `Tâche récurrente « ${existing.name} »`}
           </Modal.Title>
         </Modal.Header>
         <Modal.Body>
           <p className="text-secondary small">
-            À chaque échéance, la planification lance une nouvelle session, dans son propre dossier de travail, avec les réglages ci-dessous (modèle, autorisations), et lui envoie l'instruction. Aucune session n'existe avant la première exécution ; si l'exécution précédente n'est pas finie, l'échéance est ignorée.
+            À chaque échéance, une nouvelle tâche est créée avec l'instruction pour description, puis confiée aussitôt à une session (son dossier et sa branche), avec les réglages ci-dessous (modèle, autorisations). Rien n'est créé avant la première exécution ; si l'exécution précédente n'est pas finie, l'échéance est ignorée.
           </p>
           {existing && (existing.agent || existing.owner) && (
             <p className="small mb-3 d-flex align-items-center gap-2">
@@ -229,7 +238,7 @@ export default function ScheduleModal({ schedule, projects = [], defaults, onClo
                   <AgentAvatar agent={existing.agent} size={20} />
                   <span>
                     Exécutions lancées <b>au nom de l'agent {existing.agent.name}</b>
-                    {existing.requestedBy ? ` (planification mise par ${existing.requestedBy.name})` : ''}.
+                    {existing.requestedBy ? ` (mise en place par ${existing.requestedBy.name})` : ''}.
                   </span>
                 </>
               ) : (
@@ -253,7 +262,7 @@ export default function ScheduleModal({ schedule, projects = [], defaults, onClo
                 autoFocus={creating}
                 placeholder="Revue quotidienne des utilisateurs"
               />
-              <Form.Text>Les sessions des exécutions s'appellent « {name.trim() || 'Nom'} · jj/mm hh:mm » et se rangent sous ce nom dans la sidebar.</Form.Text>
+              <Form.Text>Les tâches des exécutions (et leurs sessions) s'appellent « {name.trim() || 'Nom'} · jj/mm hh:mm ».</Form.Text>
             </div>
             {creating && projects.length > 1 && (
               <div className="col-sm-5">
@@ -292,9 +301,26 @@ export default function ScheduleModal({ schedule, projects = [], defaults, onClo
             </Form.Group>
           )}
           <Form.Group className="mb-3">
-            <Form.Label>Instruction envoyée à chaque exécution</Form.Label>
+            <Form.Label>Description de la tâche de chaque exécution</Form.Label>
             <Form.Control as="textarea" rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Ce que l'agent doit faire à chaque échéance…" />
+            <Form.Text>C'est la consigne que reçoit la session à qui la tâche est confiée : autonome et complète.</Form.Text>
           </Form.Group>
+          <div className="row g-2 mb-3">
+            <div className="col-sm-4">
+              <Form.Label htmlFor="schedule-task-priority">Priorité des tâches</Form.Label>
+              <Form.Select id="schedule-task-priority" value={taskPriority} onChange={(e) => setTaskPriority(e.target.value as TaskPriority)}>
+                {(['URGENT', 'HIGH', 'MEDIUM', 'LOW'] as TaskPriority[]).map((p) => (
+                  <option key={p} value={p}>
+                    {taskPriorityLabels[p].label}
+                  </option>
+                ))}
+              </Form.Select>
+            </div>
+            <div className="col-sm-8">
+              <Form.Label htmlFor="schedule-task-tags">Étiquettes des tâches</Form.Label>
+              <TagsInput id="schedule-task-tags" value={taskTags} onChange={setTaskTags} suggestions={tagsData?.taskTags ?? []} />
+            </div>
+          </div>
           <div className="row g-2 mb-3">
             <div className="col-sm-5">
               <Form.Label>Fréquence</Form.Label>
@@ -455,7 +481,7 @@ export default function ScheduleModal({ schedule, projects = [], defaults, onClo
             checked={endAfterRun}
             onChange={(e) => setEndAfterRun(e.target.checked)}
           />
-          <Form.Check type="switch" id="schedule-enabled" label="Planification active" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+          <Form.Check type="switch" id="schedule-enabled" label="Tâche récurrente active" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
           {existing && (
             <div className="mt-3">
               <div className="d-flex align-items-center justify-content-between mb-1">
@@ -484,9 +510,9 @@ export default function ScheduleModal({ schedule, projects = [], defaults, onClo
           <div>
             {existing && (
               <Button variant="outline-danger" disabled={busy} onClick={async () => {
-                  if (await confirm({ title: 'Supprimer la planification', message: `Plus aucune exécution de « ${existing.name} », et son historique est effacé. Les sessions des exécutions passées et leurs transcripts sont conservés.`, confirmLabel: 'Supprimer', danger: true })) void remove({ variables: { id: existing.id } });
+                  if (await confirm({ title: 'Supprimer la tâche récurrente', message: `Plus aucune exécution de « ${existing.name} », et son historique est effacé. Les tâches et les sessions des exécutions passées sont conservées.`, confirmLabel: 'Supprimer', danger: true })) void remove({ variables: { id: existing.id } });
                 }}>
-                Supprimer la planification
+                Supprimer la tâche récurrente
               </Button>
             )}
           </div>
@@ -495,7 +521,7 @@ export default function ScheduleModal({ schedule, projects = [], defaults, onClo
               Annuler
             </Button>
             <Button type="submit" disabled={busy || !canSubmit}>
-              {creating ? 'Créer la planification' : 'Enregistrer'}
+              {creating ? 'Créer la tâche récurrente' : 'Enregistrer'}
             </Button>
           </div>
         </Modal.Footer>

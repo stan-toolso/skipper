@@ -40,7 +40,7 @@ export interface SessionContextInfo {
   coldTurnUsd: number | null;
 }
 
-/** Planification : objet du projet, distinct des sessions ; chaque exécution lance une session indépendante. */
+/** Planification de tâche (tâche récurrente) : chaque exécution crée une tâche et la confie à une nouvelle session. */
 export interface SessionSchedule {
   id: string;
   /** Nom affiché : celui de la planification, sinon le début de l'instruction. */
@@ -75,6 +75,10 @@ export interface SessionSchedule {
   monthlyBudgetUsd?: number | null;
   /** Consommation du mois de ses exécutions (unité d'affichage). */
   monthUsd?: number;
+  /** Priorité de la tâche créée à chaque exécution. */
+  taskPriority?: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+  /** Étiquettes de la tâche créée à chaque exécution. */
+  taskTags?: string[];
   nextRunAt: string | null;
   lastRunAt: string | null;
   lastResult: string | null;
@@ -100,6 +104,8 @@ export interface ScheduleRun {
   answer: string | null;
   /** Session créée pour cette exécution (null : ignorée, manquée, ou session non créée). */
   session: { id: string; name: string; archivedAt: string | null; status?: SessionStatus; activity?: SessionActivity | null; pendingRequestCount?: number } | null;
+  /** Tâche créée pour cette exécution (null : ignorée, manquée, d'avant les tâches récurrentes, supprimée). */
+  task?: { id: string; title: string; status: string; stateLabel?: string | null } | null;
 }
 
 /** Planification telle que la liste la montre : avec ses dernières exécutions. */
@@ -877,6 +883,8 @@ export const SESSION_FIELDS = gql`
       maxRunUsd
       monthlyBudgetUsd
       monthUsd
+      taskPriority
+      taskTags
       nextRunAt
       lastRunAt
       lastResult
@@ -1352,6 +1360,12 @@ export const SCHEDULE_RUN_FIELDS = gql`
       activity
       pendingRequestCount
     }
+    task {
+      id
+      title
+      status
+      stateLabel
+    }
   }
 `;
 
@@ -1397,6 +1411,8 @@ const SCHEDULE_FIELDS = gql`
     maxRunUsd
     monthlyBudgetUsd
     monthUsd
+    taskPriority
+    taskTags
     nextRunAt
     lastRunAt
     lastResult

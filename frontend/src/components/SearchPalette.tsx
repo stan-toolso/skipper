@@ -43,7 +43,7 @@ const PAGES: { to: string; label: string; keywords: string; icon: string }[] = [
   { to: '/inbox', label: 'À traiter', keywords: 'file validation demandes pull requests sessions attente', icon: 'bi-inbox' },
   { to: '/requests', label: 'Demandes', keywords: 'permissions questions attente', icon: 'bi-bell' },
   { to: '/chats', label: 'Chats', keywords: 'conversations assistant espace personnel', icon: 'bi-chat-left-text' },
-  { to: '/schedules', label: 'Planifications', keywords: 'cron heures fixes récurrent automatique', icon: 'bi-alarm' },
+  { to: '/schedules', label: 'Tâches récurrentes', keywords: 'planifications cron heures fixes récurrent automatique', icon: 'bi-alarm' },
   { to: '/workflows', label: 'Workflows', keywords: 'enchaînements automatisations', icon: 'bi-diagram-3' },
   { to: '/welcome', label: 'Premiers pas', keywords: 'onboarding bienvenue assistant comptes claude github gitlab coffre', icon: 'bi-compass' },
   { to: '/settings', label: 'Paramètres', keywords: 'claude github serveur apparence thème', icon: 'bi-gear' },

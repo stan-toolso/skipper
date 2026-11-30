@@ -1743,37 +1743,40 @@ du projet marqués « agent », mentions avec un robot. API : `type Agent`, `Pro
 `createAgent`, `updateAgent`, `setAgentEnabled`, `deleteAgent` (retrait : profil archivé, appartenance retirée,
 planifications des actions supprimées ; l'historique reste), `setAgentManagers`, `summonAgent`, `runAgentAction`.
 
-## Sessions planifiées
+## Tâches récurrentes (planifications de tâches)
 
-Une **planification** envoie une instruction à une session à heures fixes. Chaque planification a **son nom**
-(« Revue quotidienne Curso »), distinct de celui de la session : c'est lui qu'affichent la liste, les
-notifications et le transcript. Sans nom, la planification prend celui de la session, ou le début de son
-instruction quand la session s'appelle encore « Session ».
+Une **tâche récurrente** (planification de tâche, table `session_schedules`) crée à heures fixes une **nouvelle
+tâche** et la confie aussitôt à une session, exactement comme « Confier à un agent » : la tâche s'appelle
+« <nom> · jj/mm hh:mm », porte l'instruction en description, la **priorité** et les **étiquettes** de la tâche
+récurrente (`task_priority`, `task_tags`, migration `20261130T0811_recurring_tasks`), et la session travaille dans
+le dossier et la branche `task/<slug>` de cette tâche (`startTaskSession` de `tasks/launch.ts`). La session reçoit le
+texte de la tâche, les consignes de tâches du projet, et une consigne de clore la tâche (done, ou « à valider »)
+une fois le travail de l'exécution fait (`recurringTaskInstructions`, `schedules/task.ts`). Une tâche, une session
+et une branche par exécution : les tâches d'exécution vivent comme les autres (sidebar, kanban, PR éventuelle).
+`ScheduleRun.task` (colonne `session_schedule_runs.task_id`) donne la tâche d'une exécution, `Task.schedule` la
+tâche récurrente d'une tâche. Avant le 30/11/2026, une exécution lançait une session seule, sans tâche.
 
-**Où les retrouver** : page **Planifications** (`frontend/src/pages/SchedulesPage.tsx`), dans le menu principal
-de la sidebar (`/schedules`, tous les projets) et en onglet de chaque projet (`/projects/:id/schedules`). Une carte
-par planification : nom, fréquence en clair (`describeCron` de `lib/cron.ts` : « Du lundi au vendredi à 7 h 30 »),
-prochaine échéance, projet, propriétaire (ses comptes et son budget servent aux exécutions), les dix dernières
-exécutions en pastilles colorées, l'issue de la dernière, et l'historique dépliable. Filtres Toutes / Actives /
-En pause / **À surveiller** (dernière exécution bloquée, en erreur ou hors délai). Actions directes :
-**Exécuter** (sans attendre l'échéance), **Pause / Reprendre**, Modifier. Ailleurs, une session planifiée porte
-une alarme : sidebar (estompée en pause), liste des sessions (avec le nom de la planification), page et panneau
-de la session.
+**Où les retrouver** : page **Tâches récurrentes** (`frontend/src/pages/SchedulesPage.tsx`, routes inchangées
+`/schedules` et `/projects/:id/schedules`). Une carte par tâche récurrente : nom, fréquence en clair (`describeCron`
+de `lib/cron.ts` : « Du lundi au vendredi à 7 h 30 »), prochaine échéance, projet, propriétaire (ses comptes et son
+budget servent aux exécutions), priorité et étiquettes des tâches, les dix dernières exécutions en pastilles
+colorées, l'issue de la dernière avec sa **tâche** et sa session, et l'historique dépliable. Filtres Toutes /
+Actives / En pause / **À surveiller** (dernière exécution bloquée, en erreur ou hors délai). Actions directes :
+**Exécuter** (sans attendre l'échéance), **Pause / Reprendre**, Modifier.
 
-**Créer** : « Nouvelle planification » sur la page (ou dans le menu « + » d'un projet) crée une session dédiée,
-nommée comme la planification, dans son propre dossier de travail, sans la démarrer : la première échéance la
-lance (`createScheduledSession`). Ou bouton « Planifier » sur la page d'une session existante. La modale
-(`components/ScheduleModal.tsx`) demande le nom, l'instruction, la fréquence simple (toutes les heures, tous les
-jours, du lundi au vendredi, toutes les semaines, tous les mois) ou une expression cron à cinq champs (alias
-`@hourly`, `@daily`, `@weekly`, `@monthly`), le fuseau (celui du navigateur par défaut), et montre les prochaines
-échéances (`scheduleNextRuns`). Elle règle aussi le **mode d'autorisation** de la session pour les exécutions, en
-disant ce qu'il implique sans personne devant l'écran, et la conversation entre deux exécutions (voir plus bas).
-Pour une planification existante, elle montre les dix dernières exécutions et « Exécuter maintenant ».
+**Créer** : « Nouvelle tâche récurrente » sur la page (ou dans le menu « ⋮ » d'un projet), ou bouton « Planifier »
+sur la page d'une session existante. Rien n'est créé avant la première exécution. La modale
+(`components/ScheduleModal.tsx`) demande le nom, la description des tâches, leur priorité et leurs étiquettes, la
+fréquence simple (toutes les heures, tous les jours, du lundi au vendredi, toutes les semaines, tous les mois) ou une
+expression cron à cinq champs (alias `@hourly`, `@daily`, `@weekly`, `@monthly`), le fuseau (celui du navigateur par
+défaut), et montre les prochaines échéances (`scheduleNextRuns`). Elle règle aussi le propriétaire (soi ou un agent
+du projet), le modèle, le **mode d'autorisation** des sessions d'exécution, le budget, l'archivage et les outils
+pré-autorisés. Pour une tâche récurrente existante, elle montre les dix dernières exécutions et « Exécuter
+maintenant ».
 
 À chaque échéance, l'ordonnanceur (`backend/src/schedules/service.ts`, vérification toutes les trente secondes)
-envoie l'instruction à la session comme le ferait `sendSessionMessage` : une session terminée est relancée en
-reprenant sa conversation, une session ouverte reçoit l'instruction. Par défaut, la session est **terminée à la fin
-de chaque exécution** pour ne pas garder un processus ouvert entre deux échéances.
+crée la tâche puis sa session et la démarre. Par défaut, la session est **terminée à la fin de chaque exécution**
+pour ne pas garder un processus ouvert entre deux échéances.
 
 **Historique et issue** : chaque exécution est une ligne de `session_schedule_runs` (migration `052`) : déclencheur
 (échéance, ou à la main avec la personne), échéance visée, début, fin, durée, coût, message et **début de la
@@ -1797,9 +1800,9 @@ champ `cost` des événements `schedule` converti, `describeCost` dans les messa
 
 **Depuis un agent** (serveur MCP `schedules`, `backend/src/schedules/mcp.ts`, tâche edf79449) : une session
 d'agent gère les planifications de son projet sans passer par l'interface. Outils libres (lecture) : `list`,
-`get` (réglages, prochaines échéances, instruction), `runs` (historique : issue, coût, session), `preview`
+`get` (réglages, prochaines échéances, instruction), `runs` (historique : issue, coût, tâche, session), `preview`
 (échéances d'une expression cron). Outils soumis à l'autorisation de la personne : `create` (nom, cron, instruction,
-fuseau, modèle, mode d'autorisation, archivage, outils pré-autorisés, `run_now`), `update` (seuls les champs donnés
+priorité et étiquettes des tâches, fuseau, modèle, mode d'autorisation, archivage, outils pré-autorisés, `run_now`), `update` (seuls les champs donnés
 changent), `pause`, `resume`, `run_now`, `delete`. Mêmes droits que l'interface (lecteur pour lire, membre pour
 écrire), évalués pour la personne qui pilote la session (celle qui a pris la main, sinon le propriétaire) ; la
 planification créée appartient au propriétaire de la session (personne ou agent ; pour un agent, la personne qui

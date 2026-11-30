@@ -11,7 +11,7 @@ import { RunDots, RunHistory, RunStatus } from '../components/ScheduleRuns';
 import '../components/schedules.css';
 import { PROJECTS, RUN_SCHEDULE_NOW, SESSION_SCHEDULES, SET_SCHEDULE_ENABLED, type Project, type ScheduleListItem } from '../graphql/operations';
 import { browserTimeZone, describeCron } from '../lib/cron';
-import { timeAgo } from '../lib/humanize';
+import { taskPriorityLabels, timeAgo } from '../lib/humanize';
 import { isRunProblem, timeUntil } from '../lib/schedules';
 import { usePollingQuery } from '../lib/usePollingQuery';
 import { useTabTitle } from '../workbench/TabsContext';
@@ -19,15 +19,15 @@ import { useTabTitle } from '../workbench/TabsContext';
 type Filter = 'all' | 'active' | 'paused' | 'attention';
 
 const FILTERS: { key: Filter; label: string; title: string }[] = [
-  { key: 'all', label: 'Toutes', title: 'Toutes les planifications' },
-  { key: 'active', label: 'Actives', title: 'Planifications en marche' },
-  { key: 'paused', label: 'En pause', title: 'Planifications désactivées' },
+  { key: 'all', label: 'Toutes', title: 'Toutes les tâches récurrentes' },
+  { key: 'active', label: 'Actives', title: 'Tâches récurrentes en marche' },
+  { key: 'paused', label: 'En pause', title: 'Tâches récurrentes en pause' },
   { key: 'attention', label: 'À surveiller', title: 'Dernière exécution bloquée, en erreur ou hors délai' },
 ];
 
 const nextLabel = (iso: string) => `${new Date(iso).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} (${timeUntil(iso)})`;
 
-/** Une planification : nom, fréquence en clair, prochaine échéance, dernières exécutions, actions directes. */
+/** Une tâche récurrente (planification de tâche) : nom, fréquence en clair, prochaine échéance, dernières exécutions, actions directes. */
 function ScheduleCard({ item, showProject, onEdit }: { item: ScheduleListItem; showProject: boolean; onEdit: () => void }) {
   const { showError } = useDialogs();
   const navigate = useNavigate();
@@ -50,7 +50,7 @@ function ScheduleCard({ item, showProject, onEdit }: { item: ScheduleListItem; s
       <div className="sch-card-head">
         <div className="sch-card-main">
           <div className="d-flex align-items-center gap-2 flex-wrap">
-            <button type="button" className="sch-card-title sch-link-btn" title="Modifier la planification" onClick={onEdit}>
+            <button type="button" className="sch-card-title sch-link-btn" title="Modifier la tâche récurrente" onClick={onEdit}>
               <i className="bi bi-alarm me-1 text-secondary" />
               {item.name}
             </button>
@@ -84,7 +84,7 @@ function ScheduleCard({ item, showProject, onEdit }: { item: ScheduleListItem; s
               </Link>
             )}
             {item.agent ? (
-              <span className="d-inline-flex align-items-center gap-1" title={`Chaque exécution est une session de l'agent ${item.agent.name} : ses comptes, son budget, ses règles${item.requestedBy ? ` ; planification mise par ${item.requestedBy.name}` : ''}`}>
+              <span className="d-inline-flex align-items-center gap-1" title={`Chaque tâche est confiée à une session de l'agent ${item.agent.name} : ses comptes, son budget, ses règles${item.requestedBy ? ` ; mise en place par ${item.requestedBy.name}` : ''}`}>
                 <AgentAvatar agent={item.agent} size={16} />
                 au nom de {item.agent.name}
               </span>
@@ -100,12 +100,22 @@ function ScheduleCard({ item, showProject, onEdit }: { item: ScheduleListItem; s
           <div className="sch-card-prompt" title={item.prompt}>
             {item.prompt}
           </div>
+          {(item.taskPriority && item.taskPriority !== 'MEDIUM') || item.taskTags?.length ? (
+            <div className="d-flex flex-wrap align-items-center gap-1 mt-1 small text-secondary">
+              {item.taskPriority && item.taskPriority !== 'MEDIUM' && <span>Priorité {taskPriorityLabels[item.taskPriority].label.toLowerCase()}</span>}
+              {item.taskTags?.map((tag) => (
+                <span key={tag} className="task-tag">
+                  {tag}
+                </span>
+              ))}
+            </div>
+          ) : null}
         </div>
         <div className="sch-card-side">
           <div className="sch-card-actions">
             {canWrite && (
               <>
-                <Button size="sm" variant="outline-primary" disabled={launching || running} title={running ? "L'exécution précédente n'est pas terminée" : "Lance une exécution maintenant, dans une nouvelle session"} onClick={() => void launch()}>
+                <Button size="sm" variant="outline-primary" disabled={launching || running} title={running ? "L'exécution précédente n'est pas terminée" : "Lance une exécution maintenant : nouvelle tâche, confiée à une nouvelle session"} onClick={() => void launch()}>
                   <i className="bi bi-play-fill me-1" />
                   Exécuter
                 </Button>
@@ -113,7 +123,7 @@ function ScheduleCard({ item, showProject, onEdit }: { item: ScheduleListItem; s
                   <i className={`bi ${item.enabled ? 'bi-pause-fill' : 'bi-play-circle'} me-1`} />
                   {item.enabled ? 'Pause' : 'Reprendre'}
                 </Button>
-                <Button size="sm" variant="outline-secondary" title="Modifier la planification" onClick={onEdit}>
+                <Button size="sm" variant="outline-secondary" title="Modifier la tâche récurrente" onClick={onEdit}>
                   <i className="bi bi-pencil" />
                 </Button>
               </>
@@ -132,6 +142,11 @@ function ScheduleCard({ item, showProject, onEdit }: { item: ScheduleListItem; s
                 </>
               ) : (
                 'jamais exécutée'
+              )}
+              {last?.task && (
+                <Link to={`/tasks/${last.task.id}`} className="sch-link ms-2" title={`Tâche de la dernière exécution : « ${last.task.title} »${last.task.stateLabel ? ` · ${last.task.stateLabel}` : ''}`}>
+                  Tâche
+                </Link>
               )}
               {last?.session && (
                 <Link to={`/sessions/${last.session.id}`} className="sch-link ms-2" title={`Session de la dernière exécution : « ${last.session.name} »${last.session.archivedAt ? ' (archivée)' : ''}`}>
@@ -162,7 +177,7 @@ function ScheduleCard({ item, showProject, onEdit }: { item: ScheduleListItem; s
   );
 }
 
-/** Planifications de sessions : de tous les projets accessibles, ou d'un projet (route /projects/:id/schedules). */
+/** Tâches récurrentes (planifications de tâches) : de tous les projets accessibles, ou d'un projet (route /projects/:id/schedules). */
 export default function SchedulesPage() {
   const { id: routeProjectId } = useParams();
   const [filterProject, setFilterProject] = useState('');
@@ -182,7 +197,7 @@ export default function SchedulesPage() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const project = routeProjectId ? projectsData?.projects.find((p) => p.id === routeProjectId) : null;
-  useTabTitle(project ? `Planifications · ${project.isPersonal ? 'Mon espace' : project.name}` : 'Planifications');
+  useTabTitle(project ? `Tâches récurrentes · ${project.isPersonal ? 'Mon espace' : project.name}` : 'Tâches récurrentes');
   const writable = (projectsData?.projects ?? []).filter((p) => p.myRole !== 'VIEWER' && (!routeProjectId || p.id === routeProjectId));
 
   const all = data?.sessionSchedules ?? [];
@@ -213,7 +228,7 @@ export default function SchedulesPage() {
     <>
       {project && <ProjectHeader project={project} active="schedules" />}
       <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
-        {!project && <h1 className="h3 mb-0">Planifications</h1>}
+        {!project && <h1 className="h3 mb-0">Tâches récurrentes</h1>}
         <div className="d-flex gap-2 align-items-center flex-wrap ms-auto">
           <ButtonGroup size="sm" className="sch-filters">
             {FILTERS.map((f) => (
@@ -236,13 +251,13 @@ export default function SchedulesPage() {
           <Form.Control size="sm" placeholder="Filtrer…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 160 }} />
           {writable.length > 0 && (
             <Button size="sm" onClick={() => setCreating(true)}>
-              <i className="bi bi-plus-lg me-1" /> Nouvelle planification
+              <i className="bi bi-plus-lg me-1" /> Nouvelle tâche récurrente
             </Button>
           )}
         </div>
       </div>
       <p className="text-secondary small">
-        Une planification lance à heures fixes une nouvelle session qui reçoit son instruction. {counts.active} active{counts.active > 1 ? 's' : ''}
+        Une tâche récurrente crée à heures fixes une nouvelle tâche et la confie aussitôt à une session. {counts.active} active{counts.active > 1 ? 's' : ''}
         {soonest?.nextRunAt ? (
           <>
             {' '}
@@ -262,7 +277,7 @@ export default function SchedulesPage() {
       </p>
       {shown.length === 0 ? (
         <div className="text-secondary fst-italic">
-          {all.length === 0 ? 'Aucune planification. Créez-en une ici, ou depuis une session avec le bouton « Planifier ».' : 'Aucune planification ne correspond.'}
+          {all.length === 0 ? 'Aucune tâche récurrente. Créez-en une ici, ou depuis une session avec le bouton « Planifier ».' : 'Aucune tâche récurrente ne correspond.'}
         </div>
       ) : (
         <div className="sch-list">

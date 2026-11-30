@@ -8,6 +8,7 @@ import { AppError } from '../errors.js';
 import type { Project } from '../projects/types.js';
 import { userRepository } from '../users/repository.js';
 import type { ProjectRole } from '../users/types.js';
+import { TASK_PRIORITIES, type TaskPriority } from '../tasks/types.js';
 import { RUN_STATUS_LABELS } from './outcome.js';
 import { scheduleLabel, scheduleService } from './service.js';
 import { SCHEDULE_ARCHIVE_POLICIES, type ScheduleArchivePolicy, type ScheduleRun, type SessionSchedule, type SessionScheduleInput } from './types.js';
@@ -20,7 +21,7 @@ export const SCHEDULES_FREE_TOOLS = ['mcp__schedules__list', 'mcp__schedules__ge
 
 /** Paragraphe du prompt système qui présente le serveur `schedules`. */
 export function schedulesPromptSummary(): string {
-  return "Planifications de sessions (serveur MCP `schedules`) : une planification du projet lance, à chaque échéance d'une expression cron (dans un fuseau), une nouvelle session indépendante qui reçoit son instruction (une session et un dossier de travail par exécution). `list` les liste, `get` en montre le détail et les prochaines échéances, `runs` l'historique de ses exécutions (issue, coût, session), `preview` vérifie une expression cron avant de l'enregistrer. `create` en crée une (nom, cron, instruction autonome et complète, fuseau, modèle, archivage des sessions d'exécution, outils pré-autorisés pour ses exécutions ; `run_now` lance la première tout de suite) : elle appartient au propriétaire de cette session (ses comptes, son budget), ou à l'agent du projet donné par `agent` (ses exécutions tournent alors au nom de l'agent, avec ses comptes). `update` la modifie (seuls les champs donnés changent), `pause` / `resume` la suspendent ou la reprennent, `run_now` l'exécute hors échéance, `delete` la supprime avec son historique (les sessions déjà lancées restent). Ces écritures passent par l'autorisation de la personne : ne crée ou ne modifie une planification que sur demande, et donne son identifiant et sa prochaine échéance dans ta réponse.";
+  return "Tâches récurrentes (planifications de tâches, serveur MCP `schedules`) : à chaque échéance d'une expression cron (dans un fuseau), une tâche récurrente du projet crée une tâche (« <nom> · <date> », l'instruction en description, sa priorité et ses étiquettes) et la confie aussitôt à une nouvelle session, dans le dossier et la branche de la tâche (une tâche, une session et une branche par exécution). `list` les liste, `get` en montre le détail et les prochaines échéances, `runs` l'historique de ses exécutions (issue, coût, tâche, session), `preview` vérifie une expression cron avant de l'enregistrer. `create` en crée une (nom, cron, instruction autonome et complète — c'est la description de chaque tâche —, priorité et étiquettes des tâches, fuseau, modèle, archivage des sessions d'exécution, outils pré-autorisés pour ses exécutions ; `run_now` lance la première tout de suite) : elle appartient au propriétaire de cette session (ses comptes, son budget), ou à l'agent du projet donné par `agent` (ses exécutions tournent alors au nom de l'agent, avec ses comptes). `update` la modifie (seuls les champs donnés changent), `pause` / `resume` la suspendent ou la reprennent, `run_now` l'exécute hors échéance, `delete` la supprime avec son historique (les tâches et sessions déjà créées restent). Ces écritures passent par l'autorisation de la personne : ne crée ou ne modifie une tâche récurrente que sur demande, et donne son identifiant et sa prochaine échéance dans ta réponse.";
 }
 
 export interface SchedulesMcpContext {
@@ -62,6 +63,7 @@ export function scheduleDetail(s: SessionSchedule, upcoming: Date[] = []): strin
     `Propriétaire : ${s.ownerId ?? '—'}${s.requestedById ? ` (demandée par ${s.requestedById})` : ''}`,
     `Fin de session après chaque exécution : ${s.endAfterRun ? 'oui' : 'non'}`,
     `Archivage des sessions d'exécution : ${ARCHIVE_LABELS[s.archivePolicy]}${s.archivePolicy === 'after_delay' && s.archiveAfterMinutes ? ` (${s.archiveAfterMinutes} min)` : ''}`,
+    `Tâche de chaque exécution : priorité ${s.taskPriority}${s.taskTags.length ? ` · étiquettes ${s.taskTags.join(', ')}` : ''}`,
     `Outils pré-autorisés : ${s.allowedTools.length ? s.allowedTools.join(', ') : 'aucun'}`,
     s.lastResult ? `Dernier résultat : ${s.lastResult}` : null,
     '',
@@ -80,6 +82,7 @@ async function runLine(r: ScheduleRun): Promise<string> {
     RUN_STATUS_LABELS[r.status],
     r.costUsd != null ? await describeCost(r.costUsd) : '',
     r.durationMs != null ? `${Math.round(r.durationMs / 1000)} s` : '',
+    r.taskId ? `tâche ${r.taskId}` : '',
     r.runSessionId ? `session ${r.runSessionId}` : '',
     r.message ?? '',
   ];
@@ -93,7 +96,9 @@ const editable = {
   name: z.string().optional().describe('Nom de la planification (« Revue quotidienne »)'),
   cron: z.string().optional().describe('Expression cron à cinq champs (minute heure jour mois jour-de-semaine) ou alias (@daily, @hourly…), ex. "0 8 * * 1-5"'),
   timezone: z.string().optional().describe('Fuseau IANA de l’expression, ex. Europe/Paris (défaut : UTC)'),
-  prompt: z.string().optional().describe('Instruction envoyée à la session de chaque exécution : autonome et complète (la session ne voit pas cette conversation)'),
+  prompt: z.string().optional().describe('Instruction de chaque exécution, écrite en description de la tâche créée puis confiée à sa session : autonome et complète (la session ne voit pas cette conversation)'),
+  priority: z.enum(TASK_PRIORITIES as [TaskPriority, ...TaskPriority[]]).optional().describe('Priorité de la tâche créée à chaque exécution (défaut : medium)'),
+  tags: z.array(z.string()).optional().describe('Étiquettes de la tâche créée à chaque exécution ; remplace la liste'),
   model: z.string().optional().describe('Modèle des sessions d’exécution (ex. claude-sonnet-5-5) ; chaîne vide : modèle par défaut du propriétaire'),
   permission_mode: z.string().optional().describe('Mode d’autorisation des sessions d’exécution (default, acceptEdits, bypassPermissions, dontAsk…) ; chaîne vide : défaut'),
   end_after_run: z.boolean().optional().describe('Terminer la session à la fin de chaque exécution (défaut : oui)'),
@@ -129,6 +134,8 @@ export function scheduleInput(args: Editable, existing?: SessionSchedule): Sessi
     ...(args.archive_policy !== undefined || args.archive_after_minutes !== undefined ? { archivePolicy: args.archive_policy ?? existing?.archivePolicy ?? 'after_delay' } : {}),
     ...(args.archive_after_minutes !== undefined ? { archiveAfterMinutes: args.archive_after_minutes } : {}),
     ...(args.allowed_tools !== undefined ? { allowedTools: args.allowed_tools } : {}),
+    ...(args.priority !== undefined ? { taskPriority: args.priority } : {}),
+    ...(args.tags !== undefined ? { taskTags: args.tags } : {}),
     ...(configOf(args) ? { config: configOf(args) } : {}),
   };
 }
@@ -171,7 +178,7 @@ export function createSchedulesMcpServer(ctx: SchedulesMcpContext): McpSdkServer
     name: 'schedules',
     version: '1.0.0',
     tools: [
-      tool('list', `Liste les planifications de sessions du projet "${project.name}" (une ligne par planification : id, nom, cron, prochaine échéance ou pause).`, {}, async () =>
+      tool('list', `Liste les tâches récurrentes (planifications de tâches) du projet "${project.name}" (une ligne par planification : id, nom, cron, prochaine échéance ou pause).`, {}, async () =>
         run(async () => {
           await requireRole('viewer');
           const list = await scheduleService.listForProjects([project.id]);
@@ -188,7 +195,7 @@ export function createSchedulesMcpServer(ctx: SchedulesMcpContext): McpSdkServer
       ),
       tool(
         'runs',
-        "Historique des exécutions d'une planification, les plus récentes d'abord (date, déclencheur, issue, coût, durée, session d'exécution, message).",
+        "Historique des exécutions d'une planification, les plus récentes d'abord (date, déclencheur, issue, coût, durée, tâche et session d'exécution, message).",
         { id: z.string().describe('Identifiant de la planification'), limit: z.number().int().min(1).max(50).optional().describe('Nombre d’exécutions (défaut 10)') },
         async ({ id, limit }) =>
           run(async () => {
@@ -214,7 +221,7 @@ export function createSchedulesMcpServer(ctx: SchedulesMcpContext): McpSdkServer
       ),
       tool(
         'create',
-        "Crée une planification du projet : à chaque échéance, une nouvelle session reçoit l'instruction. Propriétaire : le propriétaire de cette session (ses comptes, son budget), ou l'agent du projet donné par `agent`.",
+        "Crée une tâche récurrente du projet : à chaque échéance, une tâche est créée (l'instruction en description) et confiée à une nouvelle session. Propriétaire : le propriétaire de cette session (ses comptes, son budget), ou l'agent du projet donné par `agent`.",
         {
           ...editable,
           agent: z.string().optional().describe("Agent du projet (nom ou identifiant) au nom duquel lancer les exécutions : ses comptes, son budget, ses règles ; absent : le propriétaire de cette session"),
@@ -273,7 +280,7 @@ export function createSchedulesMcpServer(ctx: SchedulesMcpContext): McpSdkServer
           return `${scheduleLine(s)}\nPlanification reprise.`;
         }),
       ),
-      tool('run_now', "Exécute une planification tout de suite, hors échéance (nouvelle session ; la prochaine échéance ne change pas). Renvoie la session lancée.", { id: z.string() }, async ({ id }) =>
+      tool('run_now', "Exécute une planification tout de suite, hors échéance (nouvelle tâche et sa session ; la prochaine échéance ne change pas). Renvoie la session lancée.", { id: z.string() }, async ({ id }) =>
         run(async () => {
           await requireRole('member');
           const s = await scheduleOf(id);
@@ -282,7 +289,7 @@ export function createSchedulesMcpServer(ctx: SchedulesMcpContext): McpSdkServer
           return session ? `Exécution lancée : session ${session.id} (« ${session.name} »).` : "Exécution non lancée (exécution précédente en cours, budget ou identifiants) : voir `runs`.";
         }),
       ),
-      tool('delete', "Supprime une planification et son historique d'exécutions (les sessions déjà lancées restent).", { id: z.string() }, async ({ id }) =>
+      tool('delete', "Supprime une planification et son historique d'exécutions (les tâches et sessions déjà créées restent).", { id: z.string() }, async ({ id }) =>
         run(async () => {
           await requireRole('member');
           const s = await scheduleOf(id);
