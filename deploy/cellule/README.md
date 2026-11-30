@@ -2,7 +2,8 @@
 
 Une **cellule** est une machine qui porte un Skipper complet : backend, PostgreSQL, conteneurs des projets, nginx,
 sauvegardes. Une cellule par client ; la première est celle de Toolso (`skipper-1`, Elastic Metal EM-A116X-SSD,
-Scaleway fr-par-2, Ubuntu 24.04). Ces scripts sont idempotents : relançables sans dégât.
+Scaleway fr-par-2, Ubuntu 24.04), la deuxième `skipper-2` (même offre, skipper-2.toolso.io, cellule vierge du
+30/11/2026). Ces scripts sont idempotents : relançables sans dégât.
 
 | Script | Qui | Rôle |
 | --- | --- | --- |
@@ -32,6 +33,11 @@ install -m 600 /dev/null /etc/skipper/s3.env && printf 'S3_BUCKET=skipper-sauveg
 cp -r /root/skipper-install/deploy/cellule /home/skipper/cellule-install && chown -R skipper:skipper /home/skipper/cellule-install
 sudo -iu skipper
 ~/cellule-install/install-skipper.sh --domain <domaine>       # ou avec --google-client-id/--google-client-secret ; long : nohup … &
+#    Depuis une session d'agent (ssh_run) : lancer avec « setsid nohup … & disown ». Sans setsid, le deploy.sh final
+#    d'install-skipper.sh meurt à la fermeture de la connexion (journal ~/deploy-logs vide, constaté sur skipper-2) :
+#    le relancer alors avec ~/skipper/deploy/cellule/deploy.sh --force --ref HEAD.
+#    Les secrets Google peuvent aussi être posés dans ~/skipper/.env (cloné d'abord, .env écrit depuis
+#    templates/env.example) avant install-skipper.sh, qui conserve un .env existant : rien sur la ligne de commande.
 # 3. Migration depuis une ancienne installation (fait pour skipper-1 le 30/10/2026 ; facultatif) : répétition, puis --freeze
 ~/skipper/deploy/cellule/migrate-from-ec2.sh --old skipper@skipper.toolso.io
 ```
