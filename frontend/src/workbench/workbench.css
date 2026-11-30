@@ -1467,6 +1467,27 @@ a.task-mention:hover { background: rgba(var(--cc-accent-rgb), 0.24); color: var(
 .wb-group-count { font-family: var(--cc-font-sans); letter-spacing: 0; text-transform: none; }
 /* Carte d'une tâche : le titre de la tâche en tête ; dépliée, ses sessions en lignes ordinaires. */
 .wb-ws-taskcard .wb-ws-rows .wb-session-row .wb-row-label { font-weight: 400; }
-.wb-ws-taskcard .wb-meta-task.task-in_progress .bi { color: var(--cc-purple); }
+/* Une tâche se distingue d'une session : cadre léger, filet coloré à gauche selon son statut, icône carrée
+   (une session garde son point rond) et pastille de statut toujours écrite en tête de la ligne de méta. */
+.wb-ws.wb-ws-taskcard { border-color: var(--cc-border-soft); border-left: 3px solid var(--task-tone); background: var(--cc-bg-elevated); margin-top: 3px; margin-bottom: 3px; }
+.wb-ws.wb-ws-taskcard:hover { background: var(--cc-bg-hover); }
+.wb-ws.wb-ws-taskcard.active { border-color: var(--cc-border); border-left-color: var(--task-tone); }
+.wb-ws-taskcard .wb-ws-head { min-height: 26px; }
+.wb-ws-taskcard .wb-ws-meta { padding-bottom: 4px; }
+/* Ton d'une tâche (variables lues par la carte, son icône et sa pastille de statut). */
+.wb-ws-taskcard, .wb-task-status, .wb-meta-status { --task-tone: var(--cc-dimmer); --task-tone-soft: var(--cc-bg-hover); }
+.tone-working { --task-tone: var(--cc-purple); --task-tone-soft: var(--cc-purple-soft); }
+.tone-attention { --task-tone: var(--cc-yellow); --task-tone-soft: var(--cc-yellow-soft); }
+.tone-done { --task-tone: var(--cc-green); --task-tone-soft: var(--cc-green-soft); }
+.tone-waiting { --task-tone: var(--cc-blue); --task-tone-soft: var(--cc-bg-hover); }
+.tone-todo, .tone-cancelled { --task-tone: var(--cc-dimmer); --task-tone-soft: var(--cc-bg-hover); }
+.wb-task-status { flex: 0 0 auto; font-size: 12px; line-height: 1; color: var(--task-tone); }
+.wb-ws-meta > .wb-meta-status { flex: 0 0 auto; max-width: 60%; padding: 0 6px; border-radius: 8px; font-weight: 600; line-height: 15px; text-decoration: none; color: var(--task-tone); background: var(--task-tone-soft); }
+.wb-ws-meta > .wb-meta-status:hover { color: var(--task-tone); text-decoration: underline; text-underline-offset: 2px; }
+.wb-meta-status-tag { font-weight: 400; }
+.tone-cancelled .wb-ws-name, .tone-done .wb-ws-name { color: var(--cc-dim); }
+.tone-cancelled .wb-ws-name { text-decoration: line-through; }
+.wb-meta-session .wb-dot { width: 7px; height: 7px; }
+.wb-meta-provisional { font-style: italic; color: var(--cc-dimmer); }
 /* Onglet « Tâche » de la sous-barre d'un dossier. */
 .wb-task-icon { color: var(--cc-accent); font-size: 11px; }

@@ -468,6 +468,29 @@ export function sidebarTaskVisible(ws: Pick<Workspace, 'task' | 'sessions'>, pr:
   return Boolean(pr && (pr.stage === 'PENDING' || pr.stage === 'DRAFT' || pr.stage === 'TO_MERGE'));
 }
 
+/** Ton de l'état d'une tâche dans la sidebar (couleur de son icône carrée et de sa pastille). */
+export type TaskTone = 'attention' | 'working' | 'waiting' | 'todo' | 'done' | 'cancelled';
+
+/**
+ * État d'une tâche tel que l'affiche sa carte dans la sidebar : une icône carrée (jamais ronde, pour ne pas la
+ * confondre avec le point d'une session), un ton et un libellé toujours écrit (statut du projet, puis étiquette d'état).
+ * Une tâche terminée sur laquelle un agent travaille encore est « reprise ».
+ */
+export function taskCardStatus(
+  task: Pick<SidebarTask, 'status' | 'statusTag' | 'stateLabel' | 'stateAttention' | 'waitingSince'>,
+  working = false,
+): { tone: TaskTone; icon: string; label: string; tag: string | null } {
+  const tag = task.statusTag?.trim() || null;
+  const named = (fallback: string) => task.stateLabel?.trim() || fallback;
+  if (task.status === 'DONE' && working) return { tone: 'working', icon: 'bi-square-half', label: 'Reprise', tag };
+  if (task.status === 'DONE') return { tone: 'done', icon: 'bi-check-square-fill', label: named('Terminée'), tag };
+  if (task.status === 'CANCELLED') return { tone: 'cancelled', icon: 'bi-x-square', label: named('Annulée'), tag };
+  if (task.stateAttention) return { tone: 'attention', icon: 'bi-exclamation-square-fill', label: named('À valider'), tag };
+  if (task.waitingSince && !working) return { tone: 'waiting', icon: 'bi-hourglass-split', label: 'En attente', tag };
+  if (task.status === 'IN_PROGRESS') return { tone: 'working', icon: 'bi-square-half', label: named('En cours'), tag };
+  return { tone: 'todo', icon: 'bi-square', label: named('À faire'), tag };
+}
+
 /**
  * Rang d'une tâche dans la sidebar, par ce qui est attendu : 0 a besoin de vous (demande en attente), 1 au travail,
  * 2 à valider (statut qui attend une personne, PR à fusionner), 3 le reste (au repos, agent arrêté, en file).

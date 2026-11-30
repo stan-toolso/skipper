@@ -23,7 +23,7 @@ import AddMenu from './AddMenu';
 import { useDeletions } from './useDeletions';
 import { useTabs } from './TabsContext';
 import { SubagentsCount, initialsOf, sessionDotClass } from './WorkspaceTabs';
-import { attachedElsewhere, cliSubagentDetail, cliSubagentsLabel, isBackgroundCommand, waitingCommandsHint, mineFirst, openItemsOf, ownerGroups, participates, runLabel, scheduleGroups, sessionGroups, sidebarTaskVisible, subagentsSummary, taskCardRank, taskKey, workspaceState, type CliSubagent, type ScheduleGroup, type SessionNode, type SidebarProject, type SidebarSession, type OwnerGroup, type SidebarTerminal, type Workspace } from './workspaces';
+import { attachedElsewhere, cliSubagentDetail, cliSubagentsLabel, isBackgroundCommand, waitingCommandsHint, mineFirst, openItemsOf, ownerGroups, participates, runLabel, scheduleGroups, sessionGroups, sidebarTaskVisible, subagentsSummary, taskCardRank, taskCardStatus, taskKey, workspaceState, type CliSubagent, type ScheduleGroup, type SessionNode, type SidebarProject, type SidebarSession, type OwnerGroup, type SidebarTerminal, type Workspace } from './workspaces';
 import { leaveProjectWindow, openFullSkipper, projectWindowId } from '../lib/projectWindow';
 
 const EXPANDED_KEY = 'skipper.workbench.expanded';
@@ -630,7 +630,11 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
   const taskChip = ws.task ? taskChipOf(ws.task, session ?? null) : null;
   // Carte d'une tâche : son statut ne s'écrit que s'il dit quelque chose (attend une personne, étiquette d'état,
   // pas « en cours », titre provisoire d'une tâche créée d'office) ; « en cours » est le cas ordinaire.
-  const taskLabel = taskMode && ws.task ? ws.task.statusTag || (ws.task.stateAttention ? (ws.task.stateLabel ?? taskChip?.text ?? null) : ws.task.status !== 'IN_PROGRESS' ? (taskChip?.text ?? null) : ws.task.autoCreated && session && ws.task.title === session.name ? 'titre provisoire' : null) : null;
+  // Carte d'une tâche : son statut s'écrit toujours (pastille colorée en tête de la ligne de méta) et son icône carrée
+  // remplace le point rond d'une session, pour qu'on ne confonde pas une tâche avec une session.
+  const taskWorking = [...ws.sessions, ...siblingSessions].some((s) => s.status === 'QUEUED' || (s.status === 'RUNNING' && s.activity === 'BUSY'));
+  const tStatus = taskMode && ws.task ? taskCardStatus(ws.task, taskWorking) : null;
+  const provisional = Boolean(taskMode && ws.task?.autoCreated && session && ws.task.title === session.name);
   const pending = [...ws.sessions, ...siblingSessions, ...children.map((c) => c.session)].reduce((n, s) => n + s.pendingRequestCount, 0);
   const icon = branchIcon(ws, pr);
   const prWindow = pr ? windowFor(pr) : null;
@@ -701,7 +705,7 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
   const prPill = pr && PR_PILL[prState(pr)] ? PR_PILL[prState(pr)] : null;
   const subagentsChip = !ws.primary && children.length > 0 && !expanded;
   const cliChip = cli.length > 0 && !expanded;
-  const hasMeta = !ws.primary && Boolean(hint || (ws.task && taskChip && (!taskMode || taskLabel)) || prPill || subagentsChip || cliChip || shown.length > 0);
+  const hasMeta = !ws.primary && Boolean(tStatus || hint || (ws.task && taskChip && !taskMode) || prPill || subagentsChip || cliChip || shown.length > 0);
   // L'étape de la PR s'écrit toujours en toutes lettres (« #87 à fusionner », « #87 brouillon », « en préparation ») :
   // c'est ce qu'on cherche d'un coup d'œil dans la sidebar ; la pastille colorée la détache du reste de la ligne.
   const prText = pr && prPill ? (pr.number == null ? prPill : `${prLabel(pr)} ${prPill}`) : '';
@@ -711,7 +715,7 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
     </span>
   ) : null;
   return (
-    <div className={`wb-ws${taskMode ? ' wb-ws-taskcard' : ''}${activeKey === ws.key ? ' active' : ''}${session && isCurrent(`/sessions/${session.id}`) ? ' current' : ''}`}>
+    <div className={`wb-ws${tStatus ? ` wb-ws-taskcard tone-${tStatus.tone}` : ''}${activeKey === ws.key ? ' active' : ''}${session && isCurrent(`/sessions/${session.id}`) ? ' current' : ''}`}>
       <div
         className="wb-ws-head"
         title={title}
@@ -722,7 +726,7 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
         }}
       >
         <Link to={headTo} className="wb-ws-link">
-          {session ? <span className={`wb-dot ${sessionDotClass(session)}`} /> : <span className={`wb-ws-state ${state ?? 'none'}`} />}
+          {tStatus ? <i className={`bi ${tStatus.icon} wb-task-status tone-${tStatus.tone}`} aria-label={`Tâche · ${tStatus.label}`} /> : session ? <span className={`wb-dot ${sessionDotClass(session)}`} /> : <span className={`wb-ws-state ${state ?? 'none'}`} />}
           {ws.primary && <i className="bi bi-folder2 wb-icon" />}
           <span className="wb-ws-name">{label ?? ws.name}</span>
           {ws.primary && ws.projectName && <span className="wb-tag" title="Sessions et terminaux d'avant les work sessions, dans le checkout principal">principal</span>}
@@ -774,7 +778,21 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
             if (e.target === e.currentTarget) navigate(headTo);
           }}
         >
-          {hint && session && <span className={`wb-meta-state ${waiting ? 'pending' : sessionDotClass(session)}`}>{hint}</span>}
+          {tStatus && ws.task && (
+            <Link to={`/tasks/${ws.task.id}`} className={`wb-meta-status tone-${tStatus.tone}`} title={`Statut de la tâche : ${tStatus.label}${tStatus.tag ? ` · ${tStatus.tag}` : ''} · ouvrir la fiche de la tâche`}>
+              <span className="wb-meta-text">
+                {tStatus.label}
+                {tStatus.tag && <span className="wb-meta-status-tag"> · {tStatus.tag}</span>}
+              </span>
+            </Link>
+          )}
+          {tStatus && session && (
+            <span className={`wb-meta-session wb-meta-state ${waiting ? 'pending' : sessionDotClass(session)}`} title={`Session « ${session.name} » : ${statusTitle(session).toLowerCase()}`}>
+              <span className={`wb-dot ${sessionDotClass(session)}`} />
+              {hint && <span className="wb-meta-text">{hint}</span>}
+            </span>
+          )}
+          {!tStatus && hint && session && <span className={`wb-meta-state ${waiting ? 'pending' : sessionDotClass(session)}`}>{hint}</span>}
           {cliChip && (
             <button type="button" className="wb-meta-sub wb-meta-cli" title={`${cliSubagentsLabel(cli)} : ${cli.map((a) => `« ${a.description} »`).join(', ')} · cliquer pour détailler`} onClick={onToggle}>
               <CliSubagentsChip subagents={cli} />
@@ -786,10 +804,15 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
               <span className="wb-meta-text">{prText}</span>
             </button>
           )}
-          {ws.task && taskChip && (!taskMode || taskLabel) && (
-            <Link to={`/tasks/${ws.task.id}`} className={`wb-meta-task task-${taskChip.cls}`} title={taskMode ? `${taskLabel} · ouvrir la fiche de la tâche` : `Tâche : ${ws.task.title} · ${taskChip.text}${taskChip.tag ? ` · ${taskChip.tag}` : ''}${taskChip.note ? ` · ${taskChip.note}` : ''}`}>
+          {provisional && (
+            <span className="wb-meta-provisional" title="Tâche créée d'office par Skipper : son titre est encore le nom de la session">
+              titre provisoire
+            </span>
+          )}
+          {ws.task && taskChip && !taskMode && (
+            <Link to={`/tasks/${ws.task.id}`} className={`wb-meta-task task-${taskChip.cls}`} title={`Tâche : ${ws.task.title} · ${taskChip.text}${taskChip.tag ? ` · ${taskChip.tag}` : ''}${taskChip.note ? ` · ${taskChip.note}` : ''}`}>
               <i className="bi bi-check2-square" />
-              <span className="wb-meta-text">{taskMode ? taskLabel : taskChip.tag || taskChip.text}</span>
+              <span className="wb-meta-text">{taskChip.tag || taskChip.text}</span>
             </Link>
           )}
           {subagentsChip && (
@@ -994,6 +1017,8 @@ export default function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
   const [menuFor, setMenuFor] = useState<string | null>(null);
   // Projets où l'on a demandé à voir les sessions des autres malgré le filtre « les miennes ».
   const [othersShown, setOthersShown] = useState<Set<string>>(new Set());
+  // Projets où l'on a déplié les tâches sans activité (sessions encore ouvertes, mais rien n'y est attendu).
+  const [restingShown, setRestingShown] = useState<Set<string>>(new Set());
   const explorerRef = useRef<HTMLDivElement>(null);
   const userId = user?.id ?? null;
 
@@ -1197,7 +1222,16 @@ export default function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
                 const taskParticipates = (head: Workspace) => [head, ...siblingsOf(head)].some((ws) => participates(ws.session!, userId));
                 const visibleTasks = taskHeads.filter((ws) => sidebarTaskVisible(ws, prOfWs(ws), { siblings: siblingsOf(ws), current: taskCurrent(ws) }));
                 const shownTasks = (othersVisible ? visibleTasks : visibleTasks.filter((ws) => taskParticipates(ws) || taskCurrent(ws))).sort((a, b) => taskCardRank(a, prOfWs(a), siblingsOf(a)) - taskCardRank(b, prOfWs(b), siblingsOf(b)));
-                const restingTasks = taskHeads.length - visibleTasks.length;
+                // Tâches sans activité : leur dossier a encore une session ouverte, mais rien n'y est attendu (terminée,
+                // annulée, en attente d'une date, à faire sans PR). Repliées par défaut, dépliables sur place.
+                const restingList = taskHeads.filter((ws) => !visibleTasks.includes(ws)).sort((a, b) => taskCardRank(a, prOfWs(a), siblingsOf(a)) - taskCardRank(b, prOfWs(b), siblingsOf(b)));
+                const restingTasks = restingList.length;
+                const restingOpen = restingShown.has(p.id);
+                const toggleResting = () => setRestingShown((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(p.id)) next.delete(p.id); else next.add(p.id);
+                  return next;
+                });
                 const hiddenTaskOthers = visibleTasks.length - shownTasks.length;
                 // Sessions sans tâche (et le dossier principal) : à plat pour la personne, sous leur planification, ou rangées
                 // par personne ou agent sous une ligne repliable. Avec « les miennes », ces groupes sont cachés (comptés), sauf
@@ -1244,10 +1278,19 @@ export default function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
                       </button>
                     )}
                     {restingTasks > 0 && (
-                      <Link to={`/projects/${p.id}/tasks`} className="wb-row wb-empty wb-empty-link" style={{ paddingLeft: 8 }} title="Tâches au repos (en attente d'une date, terminées ou annulées) : dans la page Tâches">
-                        + {restingTasks} tâche{restingTasks > 1 ? 's' : ''} au repos
-                      </Link>
+                      <button
+                        type="button"
+                        className="wb-row wb-empty wb-row-btn"
+                        style={{ paddingLeft: 8 }}
+                        aria-expanded={restingOpen}
+                        title="Tâches dont une session est encore ouverte mais où rien n'est attendu : terminées, annulées, en attente d'une date ou à faire sans pull request. Archivez leurs sessions pour les retirer de la sidebar."
+                        onClick={toggleResting}
+                      >
+                        <i className={`bi ${restingOpen ? 'bi-chevron-down' : 'bi-chevron-right'} me-1`} />
+                        {restingOpen ? 'Masquer' : 'Afficher'} {restingTasks} tâche{restingTasks > 1 ? 's' : ''} sans activité
+                      </button>
                     )}
+                    {restingOpen && restingList.map((ws) => card(ws, undefined, { taskMode: true, siblings: siblingsOf(ws) }))}
                     {taskHeads.length > 0 && hasSessionRows && (
                       <div className="wb-group-title" title="Sessions sans tâche : elles n'ont rien modifié (questions, analyses, planifications en lecture) ; au premier fichier modifié, une tâche est créée">
                         <i className="bi bi-chat-dots" /> Sessions
