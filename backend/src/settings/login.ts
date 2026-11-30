@@ -1,7 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import * as pty from 'node-pty';
 // Paquet CommonJS (UMD) : pas d'export nommé utilisable depuis un module ES.
 import xtermHeadless from '@xterm/headless';
@@ -9,18 +6,11 @@ import type { Terminal } from '@xterm/headless';
 import { config } from '../config.js';
 import { AppError, NotFoundError } from '../errors.js';
 import { claudeSettings, cliEnv } from './claude.js';
+import { claudeBinary } from './claudeBinary.js';
 import { log } from '../log.js';
 import { redactSecrets } from '../sessionShares/redact.js';
 
 const { Terminal: HeadlessTerminal } = xtermHeadless;
-
-/** Binaire Claude Code pour la connexion : CLAUDE_BIN, sinon le CLI installé pour l'utilisateur système, sinon `claude` du PATH. */
-export function claudeBinary(): string {
-  if (config.claudeBin) return config.claudeBin;
-  const local = path.join(os.homedir(), '.local', 'bin', 'claude');
-  if (existsSync(local)) return local;
-  return 'claude';
-}
 
 /**
  * Connexion de l'abonnement Claude d'UNE personne depuis l'interface, en pilotant le flux officiel du CLI
