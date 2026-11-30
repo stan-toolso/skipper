@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { access, chmod, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir } from 'node:fs/promises';
+import { writeExecutableAtomically } from './relayWrite.js';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -135,8 +136,7 @@ export class DockerRunner implements Runner {
 # Généré par Skipper : exécute le CLI Claude Code dans le conteneur du projet ${project.slug}.
 exec docker exec -i -w "$PWD" ${envFlags} ${this.containerName(project)} claude "$@"
 `;
-    await writeFile(file, script);
-    await chmod(file, 0o755);
+    await writeExecutableAtomically(file, script);
     return file;
   }
 
