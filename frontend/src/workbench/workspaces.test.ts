@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WorkspaceIndex, attachedElsewhere, cliSubagentsLabel, filesKey, ownerGroups, runLabel, scheduleGroups, sessionGroups, sessionTree, sidebarTaskVisible, subagentsSummary, taskCardRank, waitingCommandsHint } from './workspaces';
+import { WorkspaceIndex, attachedElsewhere, cliSubagentsLabel, filesKey, ownerGroups, runLabel, scheduleGroups, sessionGroups, sessionTree, sidebarTaskVisible, subagentsSummary, taskCardRank, taskCardStatus, waitingCommandsHint } from './workspaces';
 
 const s = (id: string, parent: string | null = null) => ({ id, name: `Session ${id}`, parentSession: parent ? { id: parent } : null });
 
@@ -270,5 +270,24 @@ describe('commandes de fond', () => {
     expect(waitingCommandsHint({ status: 'RUNNING', activity: 'BUSY', subagents: [cmd] })).toBeNull();
     expect(waitingCommandsHint({ status: 'RUNNING', activity: 'IDLE', subagents: [agent] })).toBeNull();
     expect(waitingCommandsHint({ status: 'COMPLETED', activity: 'IDLE', subagents: [cmd] })).toBeNull();
+  });
+});
+
+describe('taskCardStatus', () => {
+  it('nomme toujours le statut, avec son étiquette', () => {
+    expect(taskCardStatus({ status: 'IN_PROGRESS', stateLabel: 'En cours', statusTag: 'tests' })).toEqual({ tone: 'working', icon: 'bi-square-half', label: 'En cours', tag: 'tests' });
+    expect(taskCardStatus({ status: 'IN_PROGRESS' }).label).toBe('En cours');
+  });
+  it('fait ressortir un statut qui attend une personne', () => {
+    expect(taskCardStatus({ status: 'IN_PROGRESS', stateLabel: 'À valider', stateAttention: true })).toMatchObject({ tone: 'attention', label: 'À valider' });
+  });
+  it('en attente tant qu\'aucun agent ne travaille', () => {
+    expect(taskCardStatus({ status: 'IN_PROGRESS', waitingSince: '2026-11-30T00:00:00Z' }).tone).toBe('waiting');
+    expect(taskCardStatus({ status: 'IN_PROGRESS', waitingSince: '2026-11-30T00:00:00Z' }, true).tone).toBe('working');
+  });
+  it('terminée, annulée, reprise', () => {
+    expect(taskCardStatus({ status: 'DONE', stateLabel: 'Terminée' })).toMatchObject({ tone: 'done', icon: 'bi-check-square-fill' });
+    expect(taskCardStatus({ status: 'CANCELLED' })).toMatchObject({ tone: 'cancelled', label: 'Annulée' });
+    expect(taskCardStatus({ status: 'DONE' }, true)).toMatchObject({ tone: 'working', label: 'Reprise' });
   });
 });
