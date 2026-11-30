@@ -54,6 +54,16 @@ export function reviewVerdict(report: string | null | undefined): ReviewVerdict 
   return null;
 }
 
+/**
+ * Relecture qui ne retient plus son dossier de travail : rapport rendu (ou constat d'échec) et plus rien en cours. Elle
+ * ne compte pas comme session active du dossier (archivage avec la session qui y travaille) et se range d'elle-même
+ * quand une relecture plus récente de la même branche a rendu son rapport.
+ */
+export function isSettledReview(session: { config?: Record<string, unknown> | null; status: string }): boolean {
+  const review = reviewOf(session);
+  return Boolean(review?.reportedAt) && session.status !== 'running' && session.status !== 'queued' && session.status !== 'pending';
+}
+
 /** La revue portée par une session, null pour une session ordinaire. */
 export function reviewOf(session: { config?: Record<string, unknown> | null }): SessionReview | null {
   const review = session.config?.review;

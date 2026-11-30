@@ -2,7 +2,7 @@ import AgentAvatar from '../components/AgentAvatar';
 import { isOpus, shortModel } from '../lib/models';
 import { useMutation, useQuery } from '@apollo/client';
 import PopMenu, { type MenuItem } from '../components/PopMenu';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Spinner } from 'react-bootstrap';
 import { useAuth } from '../auth/AuthContext';
@@ -23,7 +23,7 @@ import AddMenu from './AddMenu';
 import { useDeletions } from './useDeletions';
 import { useTabs } from './TabsContext';
 import { SubagentsCount, initialsOf, sessionDotClass } from './WorkspaceTabs';
-import { attachedElsewhere, cliSubagentDetail, cliSubagentsLabel, isBackgroundCommand, waitingCommandsHint, mineFirst, openItemsOf, ownerGroups, participates, runLabel, scheduleGroups, sessionGroups, sidebarTaskVisible, subagentsSummary, taskCardRank, taskCardStatus, taskKey, workspaceState, type CliSubagent, type ScheduleGroup, type SessionNode, type SidebarProject, type SidebarSession, type OwnerGroup, type SidebarTerminal, type Workspace } from './workspaces';
+import { attachedElsewhere, cliSubagentDetail, cliSubagentsLabel, isBackgroundCommand, waitingCommandsHint, mineFirst, openItemsOf, ownerGroups, participates, reviewState, runLabel, scheduleGroups, sessionGroups, sidebarTaskVisible, subagentsSummary, taskCardRank, taskCardStatus, taskKey, workspaceState, type CliSubagent, type ScheduleGroup, type SessionNode, type SidebarProject, type SidebarSession, type OwnerGroup, type SidebarTerminal, type Workspace } from './workspaces';
 import { leaveProjectWindow, openFullSkipper, projectWindowId } from '../lib/projectWindow';
 
 const EXPANDED_KEY = 'skipper.workbench.expanded';
@@ -399,6 +399,63 @@ function RowWithMenu({ to, active, indent, title, items, children }: { to: strin
   );
 }
 
+/** Icône d'une relecture, colorée d'après son verdict (approuvée, à corriger, bloquante, en cours…). */
+const ReviewIcon = ({ s }: { s: SidebarSession }) => {
+  const st = reviewState(s);
+  return <i className={`bi ${st.icon} wb-review-icon ${st.cls}`} aria-label={st.label} />;
+};
+
+/** Texte de la puce de relecture d'une carte repliée : « en relecture », « relue », « relue ×3 »… */
+function reviewChipText(r: SidebarSession, count: number): string {
+  const { cls } = reviewState(r);
+  if (cls === 'running') return 'en relecture';
+  if (cls === 'failed') return 'relecture échouée';
+  return count > 1 ? `relue ×${count}` : 'relue';
+}
+
+/**
+ * Relectures de la branche d'une carte (sessions de relecture dans son dossier), rangées sous la session : la plus
+ * récente en ligne, les précédentes derrière « N relectures précédentes ».
+ */
+function ReviewRows({ reviews, indent }: { reviews: SidebarSession[]; indent: number }) {
+  const location = useLocation();
+  const { archiveSession } = useDeletions();
+  const olderActive = reviews.slice(1).some((r) => location.pathname.startsWith(`/sessions/${r.id}`));
+  const [open, setOpen] = useState(false);
+  const showOlder = open || olderActive;
+  const row = (r: SidebarSession) => {
+    const st = reviewState(r);
+    const items: MenuItem[] = [
+      { label: 'Ouvrir', icon: 'bi-box-arrow-in-right', to: `/sessions/${r.id}` },
+      { label: 'Archiver', icon: 'bi-archive', separatorBefore: true, onClick: () => void archiveSession({ id: r.id, name: r.name }) },
+    ];
+    return (
+      <RowWithMenu key={r.id} to={`/sessions/${r.id}`} active={location.pathname === `/sessions/${r.id}`} indent={indent} title={`${r.name} · ${st.label}${r.owner ? ` · demandée par ${r.owner.name}` : ''}${r.costUsd ? ` · coût ${formatCost(r.costUsd)}` : ''}`} items={items}>
+        <span className="wb-tree">└</span>
+        <ReviewIcon s={r} />
+        <span className="wb-row-label">{r.name}</span>
+        <span className={`wb-state wb-review-state ${st.cls}`}>{st.label.replace(/^relue : /, '')}</span>
+        {r.pendingRequestCount > 0 && <span className="wb-badge">{r.pendingRequestCount}</span>}
+      </RowWithMenu>
+    );
+  };
+  return (
+    <>
+      {row(reviews[0])}
+      {reviews.length > 1 && (
+        <button type="button" className="wb-row wb-session-row wb-row-btn wb-subagents" style={{ paddingLeft: indent }} onClick={() => setOpen(!showOlder)} title={showOlder ? 'Replier les relectures précédentes' : 'Afficher les relectures précédentes'}>
+          <span className="wb-tree">└</span>
+          <span className="wb-row-label">
+            {reviews.length - 1} relecture{reviews.length > 2 ? 's' : ''} précédente{reviews.length > 2 ? 's' : ''}
+          </span>
+          <i className={`bi bi-chevron-${showOlder ? 'down' : 'right'} wb-subagents-chevron`} />
+        </button>
+      )}
+      {showOlder && reviews.slice(1).map(row)}
+    </>
+  );
+}
+
 /**
  * Ligne d'une session. Ses sous-agents (`children`, sessions lancées par son agent) sont repliés derrière une ligne
  * « N sous-agents » ; dépliés, ils apparaissent indentés (`depth`), reliés par └ et marqués d'un robot.
@@ -625,6 +682,8 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
   const children = self?.children ?? [];
   // Sous-agents du CLI de la session du dossier (outil Agent) : puce sur la carte repliée, une ligne chacun dépliée.
   const cli = (!ws.primary && session?.subagents) || [];
+  // Relectures de la branche (sessions de relecture du dossier et des autres dossiers de la tâche) : sous la session, la plus récente d'abord.
+  const reviews = ws.primary ? [] : [...ws.reviews, ...siblings.flatMap((w) => w.reviews)];
   const siblingSessions = siblings.flatMap((w) => w.sessions);
   const state = workspaceState([...ws.sessions, ...siblingSessions, ...children.map((c) => c.session)]);
   const taskChip = ws.task ? taskChipOf(ws.task, session ?? null) : null;
@@ -635,7 +694,7 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
   const taskWorking = [...ws.sessions, ...siblingSessions].some((s) => s.status === 'QUEUED' || (s.status === 'RUNNING' && s.activity === 'BUSY'));
   const tStatus = taskMode && ws.task ? taskCardStatus(ws.task, taskWorking) : null;
   const provisional = Boolean(taskMode && ws.task?.autoCreated && session && ws.task.title === session.name);
-  const pending = [...ws.sessions, ...siblingSessions, ...children.map((c) => c.session)].reduce((n, s) => n + s.pendingRequestCount, 0);
+  const pending = [...ws.sessions, ...siblingSessions, ...children.map((c) => c.session), ...reviews].reduce((n, s) => n + s.pendingRequestCount, 0);
   const icon = branchIcon(ws, pr);
   const prWindow = pr ? windowFor(pr) : null;
   // « attend vos instructions » n'est pas écrit : l'anneau du point le dit déjà ; la ligne de méta garde ce qui appelle l'attention.
@@ -699,13 +758,15 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
       : `${session ? `${statusTitle(session)}${session.owner ? ` · ${session.owner.name}` : ''}${session.model ? ` · modèle ${session.model}` : ''} · ` : ''}${ws.task ? `Tâche : ${ws.task.title} · ${ws.task.status.toLowerCase()}${ws.task.statusTag ? ` · ${ws.task.statusTag}` : ''} · ` : ''}${icon.title}`;
   // Modèle de la session du dossier : signalé sur la carte quand ce n'est pas Opus (planification ou tâche sur Sonnet…).
   const cheapModel = !ws.primary && session?.model && !isOpus(session.model) ? session.model : null;
-  const hasRows = ws.primary ? visibleSessions.length > 0 || ws.terminals.length > 0 || hiddenOthers > 0 || elsewhereSubs.length > 0 : taskMode || children.length > 0 || cli.length > 0 || ws.terminals.length > 0 || Boolean(session?.browserActive);
+  const hasRows = ws.primary ? visibleSessions.length > 0 || ws.terminals.length > 0 || hiddenOthers > 0 || elsewhereSubs.length > 0 : taskMode || children.length > 0 || cli.length > 0 || reviews.length > 0 || ws.terminals.length > 0 || Boolean(session?.browserActive);
   // Ligne de méta (deuxième ligne, jamais plus) : ce qui appelle l'attention, la PR, la tâche, puis ce qui est ouvert
   // dans le dossier. Sans rien de tout cela, la carte tient sur une ligne (le modèle passe alors sur la tête).
   const prPill = pr && PR_PILL[prState(pr)] ? PR_PILL[prState(pr)] : null;
   const subagentsChip = !ws.primary && children.length > 0 && !expanded;
   const cliChip = cli.length > 0 && !expanded;
-  const hasMeta = !ws.primary && Boolean(tStatus || hint || (ws.task && taskChip && !taskMode) || prPill || subagentsChip || cliChip || shown.length > 0);
+  // Carte repliée : la relecture la plus récente (ou celle qui est la page courante) en une puce, à son verdict.
+  const reviewChip = expanded ? null : reviews.find((r) => isCurrent(`/sessions/${r.id}`)) ?? reviews[0] ?? null;
+  const hasMeta = !ws.primary && Boolean(tStatus || hint || (ws.task && taskChip && !taskMode) || prPill || subagentsChip || cliChip || reviewChip || shown.length > 0);
   // L'étape de la PR s'écrit toujours en toutes lettres (« #87 à fusionner », « #87 brouillon », « en préparation ») :
   // c'est ce qu'on cherche d'un coup d'œil dans la sidebar ; la pastille colorée la détache du reste de la ligne.
   const prText = pr && prPill ? (pr.number == null ? prPill : `${prLabel(pr)} ${prPill}`) : '';
@@ -804,6 +865,12 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
               <span className="wb-meta-text">{prText}</span>
             </button>
           )}
+          {reviewChip && (
+            <Link to={`/sessions/${reviewChip.id}`} className={`wb-meta-chip wb-meta-review${isCurrent(`/sessions/${reviewChip.id}`) ? ' active' : ''}`} title={`${reviewChip.name} · ${reviewState(reviewChip).label}${reviews.length > 1 ? ` · ${reviews.length} relectures, détail en dépliant la carte` : ''}`}>
+              <ReviewIcon s={reviewChip} />
+              <span className="wb-meta-text">{reviewChipText(reviewChip, reviews.length)}</span>
+            </Link>
+          )}
           {provisional && (
             <span className="wb-meta-provisional" title="Tâche créée d'office par Skipper : son titre est encore le nom de la session">
               titre provisoire
@@ -873,7 +940,14 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
               // sous-agents) puis celles de ses autres dossiers, étiquetées de leur branche.
               <>
                 <SessionRow s={session} indent={16} children={children} wsKey={ws.key} prOf={prOf} />
-                {siblings.flatMap((w) => w.sessions.map((s) => <SessionRow key={s.id} s={s} indent={16} wsKey={ws.key} elsewhere={w.branch !== ws.branch ? w.branch : null} pr={prOf(w.worksessionId)} prOf={prOf} />))}
+                {/* Relectures de la branche : sous la session de leur dossier. */}
+                {ws.reviews.length > 0 && <ReviewRows reviews={ws.reviews} indent={16 + CHILD_INDENT} />}
+                {siblings.map((w) => (
+                  <Fragment key={w.key}>
+                    {w.sessions.map((s) => <SessionRow key={s.id} s={s} indent={16} wsKey={ws.key} elsewhere={w.branch !== ws.branch ? w.branch : null} pr={prOf(w.worksessionId)} prOf={prOf} />)}
+                    {w.reviews.length > 0 && <ReviewRows reviews={w.reviews} indent={16 + CHILD_INDENT} />}
+                  </Fragment>
+                ))}
               </>
             ) : (
               <>
@@ -886,6 +960,7 @@ function WorkspaceCard({ ws, pr, prOf, expanded, onToggle, tabUrl, filterMine, s
                 {cli.length > 0 && <CliSubagentRows sessionId={session.id} subagents={cli} indent={16} />}
                 {/* La carte dépliée liste directement les sous-agents : pas de ligne « N sous-agents » intermédiaire, la carte se replie déjà. */}
                 {children.map((c) => <SessionRow key={c.session.id} s={c.session} indent={16} depth={c.depth} byAgent parentName={c.parentName} elsewhere={null} pr={c.session.wsKey !== ws.key ? prOf(c.session.wsWorksessionId) : null} prOf={prOf} />)}
+                {reviews.length > 0 && <ReviewRows reviews={reviews} indent={16} />}
               </>
             ))
           )}

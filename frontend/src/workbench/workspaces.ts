@@ -73,6 +73,47 @@ export interface SidebarSession {
   schedule?: { id: string; name: string; enabled: boolean } | null;
   /** Dossier de travail ; null pour une session d'avant les work sessions (checkout principal) ou dont le dossier a été supprimé. */
   worksession?: SidebarWorksession | null;
+  /** Session de relecture (« Faire relire par un agent », politique de livraison) : null pour une session ordinaire. */
+  review?: SidebarReview | null;
+}
+
+/** Relecture portée par une session : rapport publié ou non, verdict. */
+export interface SidebarReview {
+  reportedAt: string | null;
+  /** approved, changes, blocking ; null : pas encore conclu, ou illisible. */
+  verdict: string | null;
+  error: string | null;
+}
+
+/**
+ * Relectures rangées sous la session qui travaille dans le même dossier (celle qui porte la PR) : une session de
+ * relecture tourne dans le dossier de la branche relue, à côté de sa session. Renvoie, pour chaque relecture qui a une
+ * telle session dans la liste, l'identifiant de cette session (la première session ordinaire du dossier). Une relecture
+ * seule dans son dossier (PR ouverte par quelqu'un d'autre) n'y figure pas : elle garde sa carte.
+ */
+export function reviewHosts(sessions: { id: string; review?: SidebarReview | null; worksession?: { id: string } | null }[]): Map<string, string> {
+  const hostOf = new Map<string, string>();
+  for (const s of sessions) if (!s.review && s.worksession && !hostOf.has(s.worksession.id)) hostOf.set(s.worksession.id, s.id);
+  const out = new Map<string, string>();
+  for (const s of sessions) {
+    const host = s.review && s.worksession ? hostOf.get(s.worksession.id) : undefined;
+    if (host) out.set(s.id, host);
+  }
+  return out;
+}
+
+/** État d'une relecture pour la sidebar : libellé court, icône Bootstrap et classe de couleur. */
+export function reviewState(s: Pick<SidebarSession, 'status' | 'activity' | 'review'>): { label: string; icon: string; cls: string } {
+  const r = s.review;
+  if (r?.error) return { label: 'relecture échouée', icon: 'bi-x-circle', cls: 'failed' };
+  if (r?.reportedAt) {
+    if (r.verdict === 'approved') return { label: 'relue : rien de bloquant', icon: 'bi-check-circle', cls: 'approved' };
+    if (r.verdict === 'changes') return { label: 'relue : à corriger', icon: 'bi-exclamation-triangle', cls: 'changes' };
+    if (r.verdict === 'blocking') return { label: 'relue : bloquant', icon: 'bi-x-octagon', cls: 'blocking' };
+    return { label: 'relue', icon: 'bi-eye', cls: 'done' };
+  }
+  if (s.status === 'RUNNING' || s.status === 'QUEUED') return { label: 'relecture en cours', icon: 'bi-eye', cls: 'running' };
+  return { label: 'relecture arrêtée', icon: 'bi-eye-slash', cls: 'done' };
 }
 
 /** Sous-agent lancé par l'agent d'une session dans son propre processus (outil Agent du CLI) : pas une session Skipper. */
@@ -190,6 +231,8 @@ export interface Workspace {
   exists: boolean;
   /** Sessions du dossier : la session elle-même (plusieurs seulement pour des données d'avant la règle « une session par dossier ») ; primary : sessions d'avant les work sessions. */
   sessions: SidebarSession[];
+  /** Relectures de la branche du dossier (sessions de relecture à côté de la session), la plus récente d'abord : rangées sous elle, sans carte à part. */
+  reviews: SidebarSession[];
   terminals: SidebarTerminal[];
 }
 
@@ -350,8 +393,12 @@ export class WorkspaceIndex {
       // second dossier actif de la même tâche (données anciennes, sous-agent sur sa propre branche) garde celle de sa session.
       const taskKeys = new Set<string>();
       const primarySessions: SidebarSession[] = [];
+      const hosts = reviewHosts(p.sessions);
+      const reviewsOf = new Map<string, SidebarSession[]>();
+      for (const [reviewId, hostId] of hosts) reviewsOf.set(hostId, [...(reviewsOf.get(hostId) ?? []), p.sessions.find((s) => s.id === reviewId)!]);
       for (const s of p.sessions) {
         const w = s.worksession;
+        if (hosts.has(s.id)) continue; // relecture : sous la session de son dossier
         if (!w) {
           primarySessions.push(s);
           continue;
@@ -373,6 +420,7 @@ export class WorkspaceIndex {
           task: w.task,
           exists: w.exists,
           sessions: [s],
+          reviews: reviewsOf.get(s.id) ?? [],
           terminals: first ? (terminalsOf.get(w.id) ?? []) : [],
         });
       }
@@ -389,6 +437,7 @@ export class WorkspaceIndex {
         task: null,
         exists: true,
         sessions: primarySessions,
+        reviews: [],
         // Terminaux sans dossier, ou dont le dossier n'a plus de session listée.
         terminals: p.terminals.filter((t) => !t.worksession || !seen.has(t.worksession.id)),
       };
@@ -396,7 +445,7 @@ export class WorkspaceIndex {
       this.byProject.set(p.id, list);
       for (const ws of list) {
         this.byKey.set(ws.key, ws);
-        for (const s of ws.sessions) this.owners.set(`/sessions/${s.id}`, ws.key);
+        for (const s of [...ws.sessions, ...ws.reviews]) this.owners.set(`/sessions/${s.id}`, ws.key);
         for (const t of ws.terminals) this.owners.set(`/terminals/${t.id}`, ws.key);
         if (ws.task && ws.key === taskKey(ws.task.id)) this.owners.set(ws.key, ws.key);
       }

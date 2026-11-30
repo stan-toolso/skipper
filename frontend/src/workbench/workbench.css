@@ -1460,6 +1460,18 @@ a.task-mention:hover { background: rgba(var(--cc-accent-rgb), 0.24); color: var(
    pour se voir (sinon une ligne survolée paraissait plus sélectionnée qu'elle). */
 .wb-ws .wb-ws-rows .wb-row.active { background: var(--cc-accent-soft); box-shadow: inset 0 0 0 1px rgba(var(--cc-accent-rgb), 0.35); font-weight: 500; }
 
+/* Relectures rangées sous la session de leur dossier (Sidebar.tsx, ReviewRows) : icône colorée d'après le verdict. */
+.wb-review-icon { font-size: 11px; color: var(--cc-dim); flex: none; }
+.wb-review-icon.approved { color: var(--cc-green); }
+.wb-review-icon.changes { color: var(--cc-yellow); }
+.wb-review-icon.blocking, .wb-review-icon.failed { color: var(--cc-red); }
+.wb-review-icon.running { color: var(--cc-accent); }
+.wb-review-state { font-size: 11px; }
+.wb-review-state.approved { color: var(--cc-green); }
+.wb-review-state.changes { color: var(--cc-yellow); }
+.wb-review-state.blocking, .wb-review-state.failed { color: var(--cc-red); }
+.wb-meta-review { display: inline-flex; align-items: center; gap: 3px; }
+
 /* ---- Sidebar par tâche (une tâche = une branche = une PR) ------------------------------------ */
 /* Titres des groupes d'un projet : « Tâches » (en cours ou qui attendent une intervention), puis « Sessions » (sans tâche). */
 .wb-group-title { display: flex; align-items: center; gap: 5px; padding: 7px 8px 2px; font-family: var(--cc-font-mono); font-size: 10px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cc-dimmer); white-space: nowrap; }

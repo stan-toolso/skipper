@@ -16,6 +16,7 @@ import { projectService } from './service.js';
 import { workspacePath } from './workspace.js';
 import { log } from '../log.js';
 import { gitServer } from '../gitServer/service.js';
+import { isSettledReview } from '../reviews/types.js';
 
 /** Arrête et supprime toutes les sessions correspondant au filtre (par lots, la liste est paginée). */
 async function deleteSessions(filter: { projectId?: string; worksessionId?: string; archived?: 'exclude' | 'only' | 'all' }): Promise<number> {
@@ -83,9 +84,13 @@ export async function archiveWorksessionCascade(id: string): Promise<Worksession
   });
 }
 
-/** Sessions actives (non archivées) d'une work session, hors `exceptId`. */
+/**
+ * Sessions actives (non archivées) d'une work session, hors `exceptId`. Une relecture qui a rendu son rapport ne retient
+ * pas le dossier : archiver la session qui y travaille archive le dossier, et la relecture avec lui (sinon elle restait
+ * seule dans la sidebar, sans sa session).
+ */
 async function activeSessionsIn(worksessionId: string, exceptId: string | null = null): Promise<Session[]> {
-  return (await sessionService.list({ worksessionId, archived: 'exclude', limit: 50 })).filter((s) => s.id !== exceptId);
+  return (await sessionService.list({ worksessionId, archived: 'exclude', limit: 50 })).filter((s) => s.id !== exceptId && !isSettledReview(s));
 }
 
 /**

@@ -1739,6 +1739,11 @@ export const SIDEBAR = gql`
     id
     name
     costUsd
+    review {
+      reportedAt
+      verdict
+      error
+    }
     schedule {
       id
       name

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WorkspaceIndex, attachedElsewhere, cliSubagentsLabel, filesKey, ownerGroups, runLabel, scheduleGroups, sessionGroups, sessionTree, sidebarTaskVisible, subagentsSummary, taskCardRank, taskCardStatus, waitingCommandsHint } from './workspaces';
+import { WorkspaceIndex, attachedElsewhere, reviewHosts, reviewState, cliSubagentsLabel, filesKey, ownerGroups, runLabel, scheduleGroups, sessionGroups, sessionTree, sidebarTaskVisible, subagentsSummary, taskCardRank, taskCardStatus, waitingCommandsHint } from './workspaces';
 
 const s = (id: string, parent: string | null = null) => ({ id, name: `Session ${id}`, parentSession: parent ? { id: parent } : null });
 
@@ -183,6 +183,26 @@ describe('WorkspaceIndex', () => {
     expect(index.ofProject('p').map((w) => w.key)).toEqual(['/projects/p/files', '/tasks/task1', '/sessions/b']);
     expect(index.keyOf('/sessions/b')).toBe('/sessions/b');
   });
+  it('range les relectures sous la session de leur dossier, sans carte à part, et les ouvre dans son onglet', () => {
+    const review = (id: string, ws: { id: string; branch: string }, verdict: string | null = null) => ({ ...session(id, ws), review: { reportedAt: verdict ? '2026-11-29T10:00:00Z' : null, verdict, error: null } });
+    // Ordre de la requête : la plus récente d'abord ; une relecture listée avant sa session compte aussi.
+    const index = new WorkspaceIndex([project([review('r2', { id: 'w1', branch: 'feat/a' }), session('a', { id: 'w1', branch: 'feat/a' }), review('r1', { id: 'w1', branch: 'feat/a' }, 'approved'), review('seule', { id: 'w9', branch: 'pr-autre' })])]);
+    expect(index.ofProject('p').map((ws) => ws.key)).toEqual(['/projects/p/files', '/sessions/a', '/sessions/seule']);
+    expect(index.get('/sessions/a')!.reviews.map((s) => s.id)).toEqual(['r2', 'r1']);
+    expect(index.keyOf('/sessions/r1')).toBe('/sessions/a');
+    // Relecture seule dans son dossier (PR ouverte par quelqu'un d'autre) : elle garde sa carte.
+    expect(index.get('/sessions/seule')!.reviews).toEqual([]);
+    expect(index.keyOf('/sessions/seule')).toBe('/sessions/seule');
+  });
+
+  it('range les relectures sous le dossier d’une tâche, qui garde la clé de la tâche', () => {
+    const t = { id: 'task1', title: 'Bandeau cookies', status: 'IN_PROGRESS' };
+    const w = { id: 'w1', branch: 'feat/a', name: 'feat-a', exists: true, task: t };
+    const index = new WorkspaceIndex([project([{ ...session('a', { id: 'w1', branch: 'feat/a' }), worksession: w }, { ...session('r', { id: 'w1', branch: 'feat/a' }), worksession: w, review: { reportedAt: null, verdict: null, error: null } }] as never)]);
+    expect(index.ofProject('p').map((ws) => ws.key)).toEqual(['/projects/p/files', '/tasks/task1']);
+    expect(index.get('/tasks/task1')!.reviews.map((s) => s.id)).toEqual(['r']);
+    expect(index.keyOf('/sessions/r')).toBe('/tasks/task1');
+  });
 });
 
 describe('tâches dans la sidebar', () => {
@@ -212,6 +232,27 @@ describe('tâches dans la sidebar', () => {
     expect(taskCardRank(ws({}, s('COMPLETED')), pr('TO_MERGE'))).toBe(2);
     expect(taskCardRank(ws({}, s('COMPLETED')), pr('PENDING'))).toBe(3);
     expect(taskCardRank(ws({}, s('COMPLETED')), null, [{ sessions: [s('RUNNING', 'BUSY')] }])).toBe(1);
+  });
+});
+
+describe('reviewHosts / reviewState', () => {
+  const ws = { id: 'w1' };
+  it('associe une relecture à la première session ordinaire de son dossier', () => {
+    const hosts = reviewHosts([
+      { id: 'r', worksession: ws, review: { reportedAt: null, verdict: null, error: null } },
+      { id: 'a', worksession: ws, review: null },
+      { id: 'b', worksession: ws, review: null },
+      { id: 'x', worksession: { id: 'w2' }, review: { reportedAt: null, verdict: null, error: null } },
+    ]);
+    expect([...hosts]).toEqual([['r', 'a']]);
+  });
+  it('dit l’état d’une relecture d’après son verdict', () => {
+    const st = (review: { reportedAt: string | null; verdict: string | null; error: string | null }, status: 'RUNNING' | 'COMPLETED' = 'COMPLETED') => reviewState({ status, activity: null, review }).cls;
+    expect(st({ reportedAt: null, verdict: null, error: null }, 'RUNNING')).toBe('running');
+    expect(st({ reportedAt: 'x', verdict: 'approved', error: null })).toBe('approved');
+    expect(st({ reportedAt: 'x', verdict: 'changes', error: null })).toBe('changes');
+    expect(st({ reportedAt: 'x', verdict: 'blocking', error: null })).toBe('blocking');
+    expect(st({ reportedAt: 'x', verdict: null, error: 'vide' })).toBe('failed');
   });
 });
 

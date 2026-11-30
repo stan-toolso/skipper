@@ -155,6 +155,18 @@ describe('archiveSessionCascade', () => {
     expect(calls.log).toEqual(['session.archive s-done']);
   });
 
+  it('archive la work session (et ses relectures avec elle) quand il n’y reste que des relectures qui ont rendu leur rapport', async () => {
+    state.sessions.push({ id: 's-review', worksessionId: 'w1', status: 'completed', archivedAt: null, config: { review: { reportedAt: '2026-11-29T10:00:00Z' } } } as never);
+    await archiveSessionCascade('s-done');
+    expect(calls.log).toEqual(['session.archive s-done', 'worksession.archive w1', 'terminal.delete t1']);
+  });
+
+  it('laisse la work session active tant qu’une relecture tourne encore', async () => {
+    state.sessions.push({ id: 's-review', worksessionId: 'w1', status: 'running', archivedAt: null, config: { review: { reportedAt: null } } } as never);
+    await archiveSessionCascade('s-done');
+    expect(calls.log).toEqual(['session.archive s-done']);
+  });
+
   it('archive simplement une session sans work session', async () => {
     state.sessions.push({ id: 's-main', worksessionId: null, status: 'completed', archivedAt: null });
     await archiveSessionCascade('s-main');
