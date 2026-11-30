@@ -1,5 +1,6 @@
 import { pool } from '../db/pool.js';
 import { toJson } from '../db/json.js';
+import type { TaskPriority } from '../tasks/types.js';
 import type { ScheduleArchivePolicy, ScheduleRun, ScheduleRunStatus, ScheduleRunTrigger, SessionSchedule } from './types.js';
 
 interface Row {
@@ -20,6 +21,8 @@ interface Row {
   allowed_tools: string[] | null;
   max_run_usd: string | number | null;
   monthly_budget_usd: string | number | null;
+  task_priority: TaskPriority | null;
+  task_tags: string[] | null;
   next_run_at: Date | null;
   last_run_at: Date | null;
   last_result: string | null;
@@ -31,6 +34,7 @@ interface RunRow {
   id: string;
   schedule_id: string;
   run_session_id: string | null;
+  task_id?: string | null;
   trigger: ScheduleRunTrigger;
   triggered_by: string | null;
   status: ScheduleRunStatus;
@@ -62,6 +66,8 @@ const toSchedule = (r: Row): SessionSchedule => ({
   allowedTools: r.allowed_tools ?? [],
   maxRunUsd: r.max_run_usd == null ? null : Number(r.max_run_usd),
   monthlyBudgetUsd: r.monthly_budget_usd == null ? null : Number(r.monthly_budget_usd),
+  taskPriority: r.task_priority ?? 'medium',
+  taskTags: r.task_tags ?? [],
   nextRunAt: r.next_run_at,
   lastRunAt: r.last_run_at,
   lastResult: r.last_result,
@@ -73,6 +79,7 @@ const toRun = (r: RunRow): ScheduleRun => ({
   id: r.id,
   scheduleId: r.schedule_id,
   runSessionId: r.run_session_id ?? null,
+  taskId: r.task_id ?? null,
   trigger: r.trigger,
   triggeredBy: r.triggered_by,
   status: r.status,
@@ -88,7 +95,7 @@ const toRun = (r: RunRow): ScheduleRun => ({
 
 /** Colonnes d'une planification (sans `session_id`, colonne d'avant gardée pour la version précédente). */
 const COLS = `sc.id, sc.project_id, sc.owner_id, sc.requested_by_id, sc.provider, sc.config, sc.name, sc.cron, sc.timezone, sc.prompt,
-  sc.enabled, sc.end_after_run, sc.archive_policy, sc.archive_after_minutes, sc.allowed_tools, sc.max_run_usd, sc.monthly_budget_usd, sc.next_run_at, sc.last_run_at,
+  sc.enabled, sc.end_after_run, sc.archive_policy, sc.archive_after_minutes, sc.allowed_tools, sc.max_run_usd, sc.monthly_budget_usd, sc.task_priority, sc.task_tags, sc.next_run_at, sc.last_run_at,
   sc.last_result, sc.created_at, sc.updated_at`;
 const RETURNING = COLS.replace(/sc\./g, '');
 
@@ -107,6 +114,9 @@ export interface ScheduleValues {
   /** Plafonds de coût en USD : undefined inchangé, null retiré. */
   maxRunUsd?: number | null;
   monthlyBudgetUsd?: number | null;
+  /** Tâche de chaque exécution : undefined inchangé (à la création : medium, aucune étiquette). */
+  taskPriority?: TaskPriority;
+  taskTags?: string[];
   /** Nouveau propriétaire des exécutions (personne ou agent) et sa personne demandeuse ; absent : inchangés. */
   owner?: { ownerId: string; requestedById: string | null };
 }
@@ -156,8 +166,9 @@ export const scheduleRepository = {
   async create(values: ScheduleValues & { projectId: string; ownerId: string | null; requestedById: string | null; provider: string }): Promise<SessionSchedule> {
     const { rows } = await pool.query<Row>(
       `INSERT INTO session_schedules (project_id, owner_id, requested_by_id, provider, config, name, cron, timezone, prompt, enabled, end_after_run,
-         next_run_at, allowed_tools, archive_policy, archive_after_minutes, max_run_usd, monthly_budget_usd)
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11, $12, COALESCE($13::text[], '{}'), COALESCE($14, 'previous_on_run'), $15, $16, $17)
+         next_run_at, allowed_tools, archive_policy, archive_after_minutes, max_run_usd, monthly_budget_usd, task_priority, task_tags)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11, $12, COALESCE($13::text[], '{}'), COALESCE($14, 'previous_on_run'), $15, $16, $17,
+         COALESCE($18, 'medium'), COALESCE($19::text[], '{}'))
        RETURNING ${RETURNING}`,
       [
         values.projectId,
@@ -177,6 +188,8 @@ export const scheduleRepository = {
         values.archive?.afterMinutes ?? null,
         values.maxRunUsd ?? null,
         values.monthlyBudgetUsd ?? null,
+        values.taskPriority ?? null,
+        values.taskTags ?? null,
       ],
     );
     return toSchedule(rows[0]);
@@ -196,6 +209,8 @@ export const scheduleRepository = {
          monthly_budget_usd = CASE WHEN $16 THEN $17::numeric ELSE monthly_budget_usd END,
          owner_id = COALESCE($18::uuid, owner_id),
          requested_by_id = CASE WHEN $18::uuid IS NULL THEN requested_by_id ELSE $19::uuid END,
+         task_priority = COALESCE($20, task_priority),
+         task_tags = COALESCE($21::text[], task_tags),
          updated_at = now()
        WHERE id = $1 RETURNING ${RETURNING}`,
       [
@@ -218,6 +233,8 @@ export const scheduleRepository = {
         values.monthlyBudgetUsd ?? null,
         values.owner?.ownerId ?? null,
         values.owner?.requestedById ?? null,
+        values.taskPriority ?? null,
+        values.taskTags ?? null,
       ],
     );
     return rows[0] ? toSchedule(rows[0]) : null;
@@ -304,6 +321,24 @@ export const scheduleRepository = {
 
   async setRunSession(runId: string, runSessionId: string): Promise<void> {
     await pool.query('UPDATE session_schedule_runs SET run_session_id = $2 WHERE id = $1', [runId, runSessionId]);
+  },
+
+  /** Tâche créée par l'exécution. */
+  async setRunTask(runId: string, taskId: string): Promise<void> {
+    await pool.query('UPDATE session_schedule_runs SET task_id = $2 WHERE id = $1', [runId, taskId]);
+  },
+
+  /** Planification qui a créé chacune de ces tâches (tâches d'exécution) : chargeur groupé des listes de tâches. */
+  async findByRunTasks(taskIds: string[]): Promise<Map<string, SessionSchedule>> {
+    if (!taskIds.length) return new Map();
+    const { rows } = await pool.query<Row & { task_id: string }>(
+      `SELECT DISTINCT ON (r.task_id) r.task_id, ${COLS}
+       FROM session_schedule_runs r JOIN session_schedules sc ON sc.id = r.schedule_id
+       WHERE r.task_id = ANY($1::uuid[])
+       ORDER BY r.task_id, r.started_at DESC`,
+      [taskIds],
+    );
+    return new Map(rows.map((r) => [r.task_id, toSchedule(r)]));
   },
 
   /** Une exécution de cette planification est-elle encore en cours (sur n'importe quelle instance) ? */

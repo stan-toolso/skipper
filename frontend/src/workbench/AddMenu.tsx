@@ -31,7 +31,7 @@ export interface AddMenuProject {
 }
 
 /**
- * Menu « ⋮ » d'un projet (créer : session, planification, workflow ; pages de travail ; configuration et ses entrées
+ * Menu « ⋮ » d'un projet (créer : session, tâche récurrente, workflow ; pages de travail ; configuration et ses entrées
  * les plus utiles ; modification et suppression pour les administrateurs) ou d'une session (ouvrir, ses fichiers, un terminal dans son dossier, arrêter, renommer,
  * archiver, supprimer). Le « + » de la sous-barre ouvre le même menu pour le dossier affiché.
  */
@@ -136,7 +136,7 @@ export default function AddMenu({ projectId, project, session, onClose }: { proj
       >
         <i className="bi bi-chat-dots wb-icon" /> Nouvelle session
       </button>
-      {page(`${base}/schedules?new=1`, 'bi-alarm', 'Nouvelle planification')}
+      {page(`${base}/schedules?new=1`, 'bi-alarm', 'Nouvelle tâche récurrente')}
       {page(`${base}/workflows?new=1`, 'bi-diagram-3', 'Nouveau workflow')}
       <div className="wb-pop-sep" />
       {page(base, 'bi-speedometer2', 'Tableau de bord')}
@@ -160,7 +160,7 @@ export default function AddMenu({ projectId, project, session, onClose }: { proj
       {project && !project.isPersonal && page(`${base}/settings`, 'bi-gear', 'Configuration')}
       {page(`${base}/context`, 'bi-journal-text', 'Contexte')}
       {page(`${base}/vault`, 'bi-shield-lock', 'Coffre')}
-      {page(`${base}/schedules`, 'bi-alarm', 'Planifications')}
+      {page(`${base}/schedules`, 'bi-alarm', 'Tâches récurrentes')}
       {!project?.isPersonal && page(`${base}/workflows`, 'bi-diagram-3', 'Workflows')}
       {page(`${base}/history`, 'bi-clock-history', 'Historique')}
       {project?.canManage && (

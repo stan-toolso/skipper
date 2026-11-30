@@ -95,6 +95,8 @@ export function createLoaders() {
     /** Planification qui a lancé une session (absente : la session n'est pas celle d'une exécution planifiée). */
     sessionSchedule: createBatcher<string, SessionSchedule>((ids) => scheduleRepository.findByRunSessions(ids)),
     schedule: createBatcher<string, SessionSchedule>((ids) => scheduleRepository.findByIds(ids)),
+    /** Tâche récurrente dont une exécution a créé la tâche (absente : tâche ordinaire). */
+    taskSchedule: createBatcher<string, SessionSchedule>((ids) => scheduleRepository.findByRunTasks(ids)),
     /** PR suivie d'une work session (en préparation comprise), voir `pullRequestRepository.findForWorksessions`. */
     trackedPullRequest: createBatcher<{ id: string; projectId: string; branch: string }, TrackedPullRequest>((keys) => pullRequestRepository.findForWorksessions(keys), (k) => k.id),
     /** Pages publiées depuis une session et visibles de la personne qui demande (`viewerId`, le même dans toute la requête). */

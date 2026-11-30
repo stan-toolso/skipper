@@ -22,6 +22,7 @@ import { vaultService } from '../vault/service.js';
 import { scheduleRepository } from './repository.js';
 import { type CreateScheduleInput, type ScheduleRun, type ScheduleRunStatus, type SessionSchedule, type SessionScheduleInput } from './types.js';
 import { log } from '../log.js';
+import { recurringTaskInstructions, validTaskTemplate } from './task.js';
 import { systemAuthor } from '../sessions/instructionAuthor.js';
 
 /** Fréquence de vérification des échéances. */
@@ -235,7 +236,7 @@ export const scheduleService = {
     } catch (err) {
       throw new AppError((err as Error).message);
     }
-    return { prompt, timezone, spec, name, enabled, allowedTools: validRules(input.allowedTools), archive: validArchive(input), budget };
+    return { prompt, timezone, spec, name, enabled, allowedTools: validRules(input.allowedTools), archive: validArchive(input), budget, task: validTaskTemplate(input) };
   },
 
   /**
@@ -264,6 +265,8 @@ export const scheduleService = {
       archive: v.archive,
       maxRunUsd: v.budget.maxRunUsd ?? null,
       monthlyBudgetUsd: v.budget.monthlyBudgetUsd ?? null,
+      taskPriority: v.task.priority,
+      taskTags: v.task.tags,
     });
     if (input.runNow) await this.run(schedule, { manual: true, userId: owner.requestedById ?? owner.ownerId });
     return schedule;
@@ -289,6 +292,8 @@ export const scheduleService = {
       config,
       maxRunUsd: v.budget.maxRunUsd,
       monthlyBudgetUsd: v.budget.monthlyBudgetUsd,
+      taskPriority: v.task.priority,
+      taskTags: v.task.tags,
       owner,
     });
     if (!schedule) throw new NotFoundError('Planification introuvable');
@@ -367,29 +372,39 @@ export const scheduleService = {
     scheduledRuns.add(id);
     let run = await scheduleRepository.createRun({ ...runBase, status: 'running' });
     let runSession: Session;
+    let taskId: string | null = null;
     try {
       const keys = await providerConfigKeys(schedule.provider);
       const runConfig = pickConfig(schedule.config, keys);
       // Le CLI Claude arrête lui-même l'agent au plafond, même au milieu d'un tour.
       const limit = cap !== null && keys.includes('maxBudgetUsd') ? providerCap(runConfig.maxBudgetUsd, cap) : undefined;
       if (limit !== undefined) runConfig.maxBudgetUsd = Number(limit.toFixed(4));
-      runSession = await sessionService.create({
+      // Tâche récurrente : chaque exécution crée sa tâche, puis la confie à une session (dossier et branche de la
+      // tâche), comme « Confier à un agent ». Imports à la demande : tasks/* importe les sessions, qui importent ce module.
+      const [{ taskService }, { startTaskSession }] = await Promise.all([import('../tasks/service.js'), import('../tasks/launch.js')]);
+      const task = await taskService.create(
         projectId,
-        name: runSessionName(label, new Date(startedAt), schedule.timezone),
+        { title: runSessionName(label, new Date(startedAt), schedule.timezone), description: schedule.prompt, priority: schedule.taskPriority, tags: schedule.taskTags.length ? schedule.taskTags : null },
+        { type: 'agent', sessionId: null, userId: schedule.requestedById ?? schedule.ownerId, name: `Planification « ${label} »` },
+      );
+      taskId = task.id;
+      await scheduleRepository.setRunTask(run.id, task.id);
+      run = { ...run, taskId: task.id };
+      runSession = await startTaskSession(task.id, {
         provider: schedule.provider,
         config: runConfig,
-        newWorksession: {},
         ownerId: schedule.ownerId,
         requestedById: schedule.requestedById,
+        instructions: recurringTaskInstructions(label),
         autoStart: false,
       });
     } catch (err) {
       scheduledRuns.delete(id);
-      const message = `Session de l'exécution non créée : ${(err as Error).message}`;
+      const message = `${taskId ? "Session de l'exécution non créée" : "Tâche de l'exécution non créée"} : ${(err as Error).message}`;
       await scheduleRepository.finishRun(run.id, { status: 'failed', costUsd: 0, durationMs: Date.now() - startedAt, message });
       await scheduleRepository.setResult(id, `Erreur : ${message}`);
       if (manual) throw new AppError(message);
-      void notificationService.notify({ type: 'schedule.failed', title: `« ${label} » en erreur`, message, link: editLink, projectId });
+      void notificationService.notify({ type: 'schedule.failed', title: `« ${label} » en erreur`, message, link: taskId ? `/tasks/${taskId}` : editLink, projectId });
       return null;
     }
     const rid = runSession.id;
@@ -407,7 +422,8 @@ export const scheduleService = {
       for (const previous of await scheduleRepository.activeRunSessions(id, rid)) await archiveRunSession(previous, 'nouvelle exécution de la planification');
     }
     try {
-      await sessionService.sendMessage(rid, schedule.prompt, null, { author: systemAuthor(`Planification « ${label} »`) });
+      // L'instruction (texte de la tâche, consignes du projet et de la tâche récurrente) est celle de la session.
+      await sessionService.start(rid, undefined, [], { author: systemAuthor(`Planification « ${label} »`) });
     } catch (err) {
       scheduledRuns.delete(id);
       scheduledRuns.delete(rid);

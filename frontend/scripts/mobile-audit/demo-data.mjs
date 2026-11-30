@@ -318,17 +318,18 @@ for (const [id, verdict, age, status] of [['s-relecture-contact-2', null, 6, 'RU
   r.worksession = S.contact.worksession;
   r.review = { __typename: 'SessionReview', branch: S.contact.worksession.branch, baseBranch: 'origin/main', commits: 3, pullRequest: null, task: null, reportedAt: verdict ? ago(age - 2) : null, verdict, auto: age < 10, report: verdict ? '⚠️ À corriger avant fusion\n\n- Le champ téléphone accepte des lettres.' : null, error: null, githubCommentUrl: null, githubError: null };
 }
-// Planifications : objets du projet ; chaque exécution lance sa propre session (rangées sous la planification dans la sidebar).
+// Tâches récurrentes (planifications de tâches) : chaque exécution crée une tâche et la confie à sa propre session.
 const schedule = (id, p, name, owner, over = {}) => ({
   __typename: 'SessionSchedule', id, name, customName: name, project: p, owner, agent: null, requestedBy: null, provider: 'claude',
   config: { permissionMode: 'bypassPermissions', model: 'claude-sonnet-5-5' }, cron: '0 8 * * 1', timezone: 'Europe/Paris',
   prompt: 'Prépare le rapport hebdomadaire des inscriptions et publie-le.', enabled: true, endAfterRun: true, archivePolicy: 'PREVIOUS_ON_RUN',
-  archiveAfterMinutes: null, allowedTools: [], maxRunUsd: null, monthlyBudgetUsd: null, monthUsd: 0, nextRunAt: inDays(5), lastRunAt: ago(60 * 9), lastResult: null, createdAt: ago(60 * 24 * 30), updatedAt: ago(60 * 24), runs: [], activeSessions: [], ...over,
+  archiveAfterMinutes: null, allowedTools: [], maxRunUsd: null, monthlyBudgetUsd: null, monthUsd: 0, taskPriority: 'MEDIUM', taskTags: [], nextRunAt: inDays(5), lastRunAt: ago(60 * 9), lastResult: null, createdAt: ago(60 * 24 * 30), updatedAt: ago(60 * 24), runs: [], activeSessions: [], ...over,
 });
 const scheduleRun = (id, s, status, startedMin, over = {}) => ({
   __typename: 'ScheduleRun', id, trigger: 'SCHEDULE', triggeredBy: null, status, scheduledFor: ago(startedMin), startedAt: ago(startedMin),
   finishedAt: status === 'RUNNING' ? null : ago(startedMin - 9), durationMs: status === 'RUNNING' ? null : 9 * 60_000, costUsd: s ? s.costUsd : null,
-  message: null, answer: status === 'DONE' ? 'Aucune anomalie : 12 tables vérifiées, index à jour.' : null, session: s, ...over,
+  message: null, answer: status === 'DONE' ? 'Aucune anomalie : 12 tables vérifiées, index à jour.' : null, session: s,
+  task: s ? { __typename: 'Task', id: `task-${id}`, title: s.name, status: status === 'RUNNING' ? 'IN_PROGRESS' : 'DONE', stateLabel: status === 'RUNNING' ? 'En cours' : 'Terminée' } : null, ...over,
 });
 // Pages partagées : une à moi (fenêtre « Partager »), une partagée avec moi avec un message (bandeau du message).
 const demoSharedPage = (id, title, owner, members, extra = {}) => ({
@@ -381,7 +382,7 @@ export const schedules = [
   schedule('sch-rapport-lundi', P.data, 'Rapport du lundi', U.hugo, { allowedTools: ['Bash(npm run report *)'], lastRunAt: ago(60 * 24 * 4) }),
   // Planification au nom d'un agent : ses comptes et son budget, mise par moi.
   schedule('sch-tri-chris', P.site, 'Tri des nouvelles tâches', U.chris, { agent: agents[0], requestedBy: U.me, cron: '0 9 * * 1-5', prompt: 'Trie les tâches créées depuis hier : priorité, étiquettes, et passe à « prête » celles qui sont cadrées.', nextRunAt: inDays(1), lastRunAt: null }),
-  schedule('sch-revue-bases', P.site, 'Revue des bases', U.me, { cron: '35 12 * * *', prompt: 'Passe en revue les bases de production : tailles, index inutilisés, requêtes lentes. Signale ce qui mérite une action.', nextRunAt: inDays(1), lastRunAt: ago(12), maxRunUsd: 2, monthlyBudgetUsd: 30, monthUsd: 11.4 }),
+  schedule('sch-revue-bases', P.site, 'Revue des bases', U.me, { cron: '35 12 * * *', prompt: 'Passe en revue les bases de production : tailles, index inutilisés, requêtes lentes. Signale ce qui mérite une action.', nextRunAt: inDays(1), lastRunAt: ago(12), maxRunUsd: 2, monthlyBudgetUsd: 30, monthUsd: 11.4, taskPriority: 'HIGH', taskTags: ['base', 'revue'] }),
 ];
 schedules[0].runs = [scheduleRun('run-lundi-1', S.hebdo, 'DONE', 60 * 24 * 4)];
 schedules[2].runs = [scheduleRun('run-bases-2', S.revueBases, 'RUNNING', 12), scheduleRun('run-bases-1', S.revueBasesHier, 'DONE', 60 * 24)];

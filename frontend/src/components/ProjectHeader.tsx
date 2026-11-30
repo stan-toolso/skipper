@@ -68,7 +68,7 @@ export const CONFIG_GROUPS: { label: string; items: ProjectTabItem[] }[] = [
   {
     label: 'Automatisations',
     items: [
-      { key: 'schedules', label: 'Planifications', path: '/schedules', icon: 'bi-alarm', title: 'Sessions relancées à heures fixes : prochaines échéances, historique des exécutions' },
+      { key: 'schedules', label: 'Tâches récurrentes', path: '/schedules', icon: 'bi-alarm', title: 'Tâches créées et confiées à une session à heures fixes : prochaines échéances, historique des exécutions' },
       { key: 'workflows', label: 'Workflows', path: '/workflows', icon: 'bi-diagram-3', title: 'Workflows : enchaînements d’appels de modèle, de sessions et de tâches' },
     ],
   },
@@ -205,7 +205,7 @@ function WorkHeader({ project, active, actions }: { project: ProjectHeaderProjec
             </Button>
           )}
           {!mobile && configLink && (
-            <Button as={Link as any} to={configLink} size="sm" variant="outline-secondary" title="Configuration du projet : réglages, membres, agents, contexte, coffre, planifications, consommation…">
+            <Button as={Link as any} to={configLink} size="sm" variant="outline-secondary" title="Configuration du projet : réglages, membres, agents, contexte, coffre, tâches récurrentes, consommation…">
               <i className="bi bi-gear me-1" /> Configuration
             </Button>
           )}
@@ -223,7 +223,7 @@ function WorkHeader({ project, active, actions }: { project: ProjectHeaderProjec
               groups={[{ items: tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon, to: linkOf(t), title: t.title, badge: badgeOf(t) })) }]}
               footer={
                 configLink ? (
-                  <Link to={configLink} className="pnav-item" title="Configuration du projet : réglages, membres, agents, contexte, coffre, planifications, consommation…">
+                  <Link to={configLink} className="pnav-item" title="Configuration du projet : réglages, membres, agents, contexte, coffre, tâches récurrentes, consommation…">
                     <i className="bi bi-gear pnav-item-icon" />
                     <span className="pnav-item-label">Configuration</span>
                     <i className="bi bi-chevron-right pnav-item-go" />

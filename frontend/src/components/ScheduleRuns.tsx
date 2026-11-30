@@ -52,6 +52,12 @@ export function RunHistory({ runs, empty = 'Aucune exécution pour l’instant.'
               <RunStatus run={r} />
               <span className="sch-run-when">{when(r.scheduledFor && r.status === 'MISSED' ? r.scheduledFor : r.startedAt)}</span>
               {meta.length > 0 && <span className="sch-run-meta">{meta.join(' · ')}</span>}
+              {r.task && (
+                <Link to={`/tasks/${r.task.id}`} className="sch-link" title={`Tâche « ${r.task.title} »${r.task.stateLabel ? ` · ${r.task.stateLabel}` : ''}`}>
+                  <i className="bi bi-check2-square me-1" />
+                  Tâche{r.task.stateLabel ? ` · ${r.task.stateLabel}` : ''}
+                </Link>
+              )}
               {r.session && (
                 <Link to={`/sessions/${r.session.id}`} className="sch-link" title={r.session.archivedAt ? `Session « ${r.session.name} » (archivée)` : `Session « ${r.session.name} »`}>
                   <i className={`bi ${r.session.archivedAt ? 'bi-archive' : 'bi-box-arrow-up-right'} me-1`} />

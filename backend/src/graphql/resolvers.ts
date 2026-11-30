@@ -543,6 +543,7 @@ export const resolvers = {
     priority: (t: Task) => t.priority.toUpperCase(),
     project: (t: Task, _: unknown, ctx: Ctx) => loadersOf(ctx).project(t.projectId),
     session: async (t: Task, _: unknown, ctx: Ctx) => (t.sessionId ? ((await loadersOf(ctx).session(t.sessionId)) ?? null) : null),
+    schedule: async (t: Task, _: unknown, ctx: Ctx) => (await loadersOf(ctx).taskSchedule(t.id)) ?? null,
     sessionsInCharge: async (t: Task) => {
       const sessions = t.sessionIds.length ? await sessionService.list({ ids: t.sessionIds, archived: 'all', limit: 100 }) : [];
       return t.sessionIds.map((id) => sessions.find((s) => s.id === id)).filter((s): s is Session => Boolean(s));
@@ -869,6 +870,7 @@ export const resolvers = {
     name: (schedule: SessionSchedule) => scheduleLabel(schedule),
     customName: (schedule: SessionSchedule) => schedule.name,
     archivePolicy: (schedule: SessionSchedule) => schedule.archivePolicy.toUpperCase(),
+    taskPriority: (schedule: SessionSchedule) => schedule.taskPriority.toUpperCase(),
     project: (schedule: SessionSchedule, _: unknown, ctx: Ctx) => loadersOf(ctx).project(schedule.projectId),
     owner: (schedule: SessionSchedule, _: unknown, ctx: Ctx) => userOrNull(ctx, schedule.ownerId),
     agent: async (schedule: SessionSchedule, _: unknown, ctx: Ctx) => (schedule.ownerId ? ((await loadersOf(ctx).agent(schedule.ownerId)) ?? null) : null),
@@ -885,6 +887,7 @@ export const resolvers = {
     status: (run: ScheduleRun) => run.status.toUpperCase(),
     triggeredBy: (run: ScheduleRun, _: unknown, ctx: Ctx) => (run.triggeredBy ? loadersOf(ctx).user(run.triggeredBy) : null),
     session: (run: ScheduleRun, _: unknown, ctx: Ctx) => (run.runSessionId ? loadersOf(ctx).session(run.runSessionId) : null),
+    task: async (run: ScheduleRun, _: unknown, ctx: Ctx) => (run.taskId ? ((await loadersOf(ctx).task(run.taskId)) ?? null) : null),
   },
   WorkflowRun: {
     workflow: (r: WorkflowRun) => workflowService.get(r.workflowId),

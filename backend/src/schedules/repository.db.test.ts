@@ -51,6 +51,29 @@ describe.skipIf(!adminUrl)('planifications (PostgreSQL)', () => {
     await admin((c) => c.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`));
   });
 
+  it('tâche récurrente : priorité et étiquettes des tâches, tâche de chaque exécution', async () => {
+    const sc = await repo.create({ projectId: project, ownerId: alice, requestedById: null, provider: 'claude', name: 'Rapport', cron: '0 9 * * 1', timezone: 'Europe/Paris', prompt: 'Rédige', enabled: true, endAfterRun: true, nextRunAt: null, taskPriority: 'high', taskTags: ['rapport'] });
+    expect(sc).toMatchObject({ taskPriority: 'high', taskTags: ['rapport'] });
+    const defaults = await repo.create({ projectId: project, ownerId: alice, requestedById: null, provider: 'claude', name: 'Défaut', cron: '@daily', timezone: 'UTC', prompt: 'x', enabled: false, endAfterRun: true, nextRunAt: null });
+    expect(defaults).toMatchObject({ taskPriority: 'medium', taskTags: [] });
+    // Absents : inchangés ; donnés : remplacés.
+    const kept = await repo.update(sc.id, { cron: '0 9 * * 1', timezone: 'Europe/Paris', prompt: 'Rédige', enabled: true, endAfterRun: true, nextRunAt: null });
+    expect(kept).toMatchObject({ taskPriority: 'high', taskTags: ['rapport'] });
+    const changed = await repo.update(sc.id, { cron: '0 9 * * 1', timezone: 'Europe/Paris', prompt: 'Rédige', enabled: true, endAfterRun: true, nextRunAt: null, taskPriority: 'low', taskTags: [] });
+    expect(changed).toMatchObject({ taskPriority: 'low', taskTags: [] });
+
+    const task = (await pool.query<{ id: string }>(`INSERT INTO tasks (project_id, title, created_by_type) VALUES ($1, 'Rapport · 30/11 09:00', 'agent') RETURNING id`, [project])).rows[0].id;
+    const run = await repo.createRun({ scheduleId: sc.id, trigger: 'schedule', status: 'running' });
+    await repo.setRunTask(run.id, task);
+    expect((await repo.listRuns(sc.id))[0].taskId).toBe(task);
+    expect((await repo.findByRunTasks([task])).get(task)?.id).toBe(sc.id);
+    // Tâche supprimée : l'exécution reste, sans tâche.
+    await pool.query('DELETE FROM tasks WHERE id = $1', [task]);
+    expect((await repo.listRuns(sc.id))[0].taskId).toBeNull();
+    await repo.delete(sc.id);
+    await repo.delete(defaults.id);
+  });
+
   it('crée une planification sans session, rattache ses exécutions et leurs sessions', async () => {
     const sc = await repo.create({ projectId: project, ownerId: alice, requestedById: null, provider: 'claude', config: { model: 'sonnet' }, name: 'Revue', cron: '0 9 * * *', timezone: 'Europe/Paris', prompt: 'Revois', enabled: true, endAfterRun: true, nextRunAt: new Date() });
     expect(sc).toMatchObject({ projectId: project, ownerId: alice, provider: 'claude', config: { model: 'sonnet' }, archivePolicy: 'previous_on_run', allowedTools: [] });

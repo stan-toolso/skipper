@@ -1,3 +1,5 @@
+import type { TaskPriority } from '../tasks/types.js';
+
 /**
  * Archivage automatique des sessions d'exécution (chaque exécution a sa propre session) : dès la fin de
  * l'exécution, les précédentes au lancement d'une nouvelle (défaut), un délai après la fin, ou jamais.
@@ -7,8 +9,9 @@ export const SCHEDULE_ARCHIVE_POLICIES: ScheduleArchivePolicy[] = ['on_finish', 
 export const DEFAULT_ARCHIVE_POLICY: ScheduleArchivePolicy = 'previous_on_run';
 
 /**
- * Planification : objet à part entière, rattaché à un projet. À chaque échéance de l'expression cron, elle lance une
- * nouvelle session indépendante (son propre dossier de travail) avec ses réglages, qui reçoit l'instruction.
+ * Planification de tâche (tâche récurrente) : objet à part entière, rattaché à un projet. À chaque échéance de
+ * l'expression cron, elle crée une tâche (« <nom> · <date> », l'instruction en description, sa priorité et ses
+ * étiquettes) et la confie à une nouvelle session avec ses réglages, dans le dossier et la branche de la tâche.
  */
 export interface SessionSchedule {
   id: string;
@@ -45,6 +48,10 @@ export interface SessionSchedule {
   maxRunUsd: number | null;
   /** Budget mensuel de la planification en USD (null : aucun) : atteint, les échéances sont ignorées jusqu'au mois suivant. */
   monthlyBudgetUsd: number | null;
+  /** Priorité de la tâche créée à chaque exécution. */
+  taskPriority: TaskPriority;
+  /** Étiquettes de la tâche créée à chaque exécution. */
+  taskTags: string[];
   nextRunAt: Date | null;
   lastRunAt: Date | null;
   /** Compte rendu texte de la dernière exécution (gardé pour compatibilité ; l'historique est dans `ScheduleRun`). */
@@ -73,6 +80,10 @@ export interface SessionScheduleInput {
   maxRunUsd?: number | null;
   /** Budget mensuel, en USD (absent : inchangé ; null ou 0 : retiré). */
   monthlyBudgetUsd?: number | null;
+  /** Priorité de la tâche de chaque exécution (absent : inchangée ; défaut à la création : medium). */
+  taskPriority?: TaskPriority | null;
+  /** Étiquettes de la tâche de chaque exécution (absent : inchangées). */
+  taskTags?: string[] | null;
 }
 
 /** Nouvelle planification : son projet, son provider et ses réglages. */
@@ -99,6 +110,8 @@ export interface ScheduleRun {
   scheduleId: string;
   /** Session créée pour cette exécution (null : ignorée, manquée, ou session non créée). */
   runSessionId: string | null;
+  /** Tâche créée pour cette exécution (null : ignorée, manquée, exécution d'avant les tâches récurrentes, tâche supprimée). */
+  taskId: string | null;
   trigger: ScheduleRunTrigger;
   triggeredBy: string | null;
   status: ScheduleRunStatus;
