@@ -1481,9 +1481,11 @@ a.task-mention:hover { background: rgba(var(--cc-accent-rgb), 0.24); color: var(
 .wb-ws-taskcard .wb-ws-rows .wb-session-row .wb-row-label { font-weight: 400; }
 /* Une tâche se distingue d'une session : cadre léger, filet coloré à gauche selon son statut, icône carrée
    (une session garde son point rond) et pastille de statut toujours écrite en tête de la ligne de méta. */
-.wb-ws.wb-ws-taskcard { border-color: var(--cc-border-soft); border-left: 3px solid var(--task-tone); background: var(--cc-bg-elevated); margin-top: 3px; margin-bottom: 3px; }
+/* Fond clair seulement pour la tâche sélectionnée : au repos la carte reste sur le fond de la sidebar,
+   sinon on ne distingue plus ce qui est sélectionné. */
+.wb-ws.wb-ws-taskcard { border-color: var(--cc-border-soft); border-left: 3px solid var(--task-tone); background: transparent; margin-top: 3px; margin-bottom: 3px; }
 .wb-ws.wb-ws-taskcard:hover { background: var(--cc-bg-hover); }
-.wb-ws.wb-ws-taskcard.active { border-color: var(--cc-border); border-left-color: var(--task-tone); }
+.wb-ws.wb-ws-taskcard.active { border-color: var(--cc-border); border-left-color: var(--task-tone); background: var(--cc-bg-elevated); box-shadow: 0 1px 2px var(--cc-border-soft); }
 .wb-ws-taskcard .wb-ws-head { min-height: 26px; }
 .wb-ws-taskcard .wb-ws-meta { padding-bottom: 4px; }
 /* Ton d'une tâche (variables lues par la carte, son icône et sa pastille de statut). */
