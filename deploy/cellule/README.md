@@ -7,12 +7,12 @@ Scaleway fr-par-2, Ubuntu 24.04), la deuxième `skipper-2` (même offre, skipper
 
 | Script | Qui | Rôle |
 | --- | --- | --- |
-| `bootstrap.sh --domain …` | root, une fois | Paquets, Node 22, Docker durci, PostgreSQL 17 + pgBackRest, nginx + certbot, utilisateur `skipper`, services systemd (via `bluegreen-setup.sh`), pare-feu, fail2ban, mises à jour automatiques |
+| `bootstrap.sh --domain …` | root, une fois | Paquets, Node 22, Docker durci, PostgreSQL 17 + pgBackRest, nginx + certbot, utilisateur `skipper`, services systemd (via `bluegreen-setup.sh`), forge Forgejo des dépôts hébergés (via `forgejo.sh`, sauf `--no-forgejo`), pare-feu, fail2ban, mises à jour automatiques |
 | `bluegreen-setup.sh` | root | Bleu/vert : unité `skipper@.service` (blue 4101, green 4102), upstream nginx commuté `/etc/nginx/skipper-upstream.conf`, sudo restreint de `deploy.sh`. Appelé par `bootstrap.sh` ; une fois à la main sur une cellule installée avant |
 | `postgres.sh [--s3-…]` | root | Rôle et base `skipper`, réglages, sauvegardes pgBackRest chiffrées vers un bucket Object Storage ; écrit `/etc/skipper/db.env` |
 | `backup-files.sh --install --s3-…` | root | Sauvegarde restic quotidienne des workspaces, de la clé maîtresse, des pièces jointes et du `.env` |
 | `install-skipper.sh --domain …` | skipper | Clone, `.env`, dépendances, build, front, image du runner, démarrage |
-| `forgejo.sh --url https://<domaine>/forge` | root | Forge Forgejo des dépôts hébergés : base PostgreSQL `forgejo`, conteneur `forgejo` (127.0.0.1:3000), compte `skipper-admin`, variables `FORGEJO_*` ajoutées au `.env` ; puis bloc nginx `/forge/` et redémarrage de Skipper |
+| `forgejo.sh --url https://<domaine>/forge` | root | Forge Forgejo des dépôts hébergés : base PostgreSQL `forgejo`, conteneur `forgejo` (127.0.0.1:3000), compte `skipper-admin`, variables `FORGEJO_*` ajoutées au `.env` (ou mises en attente dans `/home/skipper/.forgejo-pending.env`, reprises par `install-skipper.sh`, quand le `.env` n'existe pas encore). Lancé par `bootstrap.sh` ; à la main sur une cellule installée avant, puis `deploy.sh --force` (et le bloc nginx `/forge/` s'il manque) |
 | `deploy.sh` | skipper | **Mise à jour sans interruption** : build dans le dossier de l'autre couleur, démarrage et vérification de la nouvelle instance, bascule de nginx, drainage de l'ancienne (front seul : publication sans rien redémarrer) |
 | `migrate-from-ec2.sh --old …` | skipper | Reprise des données de l'ancienne installation (base RDS, workspaces, secrets du `.env`) |
 
