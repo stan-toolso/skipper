@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { config } from '../config.js';
 import { isHostedGitUrl } from '../gitServer/paths.js';
-import { forgejoAccounts } from '../gitServer/forgejo.js';
+import { forgejoAccounts, remoteForgeOf } from '../gitServer/forgejo.js';
 import { userService } from '../users/service.js';
 import { githubService } from '../settings/github.js';
 import { gitlabRepoOf, gitlabService } from '../settings/gitlab.js';
@@ -71,6 +71,7 @@ async function hostIdentity(): Promise<{ name: string | null; email: string | nu
  * jeton (les dépôts publics restent accessibles). Un usage par une session est journalisé sur le jeton.
  * Dépôt hébergé par Skipper (Forgejo) : le jeton Forgejo des sessions du propriétaire (forge_accounts), servi de la même
  * façon pour l'origine de Forgejo, afin que fetch et push depuis le conteneur passent par la forge avec son compte.
+ * Dépôt d'une forge Forgejo distante (`FORGEJO_REMOTES`) : le jeton déclaré pour elle, servi de la même façon.
  * `owner` : l'identifiant d'une personne (ses comptes), ou les comptes d'un agent (`agentService.accounts`) : GitHub et
  * GitLab peuvent alors venir de personnes différentes, et l'origine ne se pousse pas si le compte de son hébergeur est
  * prêté en lecture seule.
@@ -78,13 +79,14 @@ async function hostIdentity(): Promise<{ name: string | null; email: string | nu
 export async function agentGitEnv(owner: string | OwnerAccounts | null | undefined, repoUrl?: string | null, actor: { sessionId?: string | null; projectId?: string | null } = {}): Promise<Record<string, string>> {
   const env: Record<string, string> = {};
   const accounts = typeof owner === 'string' ? ownAccounts(owner) : (owner ?? null);
-  const hosted = isHostedGitUrl(repoUrl);
+  const remoteForge = remoteForgeOf(repoUrl);
+  const hosted = isHostedGitUrl(repoUrl) || Boolean(remoteForge);
   const [auth, gitlab, gitlabHosts, identity, hostedToken] = await Promise.all([
     hosted ? null : githubService.gitAuth(accounts?.githubUserId, repoUrl, actor).catch(() => null),
     hosted ? null : gitlabService.gitAuth(accounts?.gitlabUserId, repoUrl, actor).catch(() => null),
     hosted ? [] : gitlabService.hosts(accounts?.gitlabUserId).catch(() => []),
     hostIdentity(),
-    hosted && accounts ? userService.get(accounts.forgeUserId).then((u) => forgejoAccounts.agentToken(u)).catch((err) => (log.warn(`[forgejo] jeton des sessions : ${(err as Error).message}`), null)) : null,
+    remoteForge ? remoteForge.token : hosted && accounts ? userService.get(accounts.forgeUserId).then((u) => forgejoAccounts.agentToken(u)).catch((err) => (log.warn(`[forgejo] jeton des sessions : ${(err as Error).message}`), null)) : null,
   ]);
   const configs: [string, string][] = [];
   if (auth) {
@@ -99,7 +101,7 @@ export async function agentGitEnv(owner: string | OwnerAccounts | null | undefin
   }
   if (hostedToken) {
     env.SKIPPER_GIT_TOKEN = hostedToken;
-    configs.push([`credential.${new URL(config.forgejo.url).origin}.helper`, '!f() { echo username=skipper; echo "password=$SKIPPER_GIT_TOKEN"; }; f']);
+    configs.push([`credential.${new URL(remoteForge ? remoteForge.url : config.forgejo.url).origin}.helper`, '!f() { echo username=skipper; echo "password=$SKIPPER_GIT_TOKEN"; }; f']);
   }
   // Compte prêté en lecture seule (agent de projet) pour l'hébergeur de l'origine : elle ne se pousse pas (adresse de push inexistante, erreur explicite).
   if (accounts && !hosted && (gitlabRepoOf(repoUrl, gitlabHosts) ? accounts.gitlabReadOnly : accounts.githubReadOnly)) configs.push(['remote.origin.pushurl', 'https://lecture-seule.skipper.invalid/comptes-git-pretes-en-lecture-seule']);

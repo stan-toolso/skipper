@@ -6,8 +6,7 @@ import { git, gitAuthFor, workspacePath } from '../projects/workspace.js';
 import path from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { sessionService } from '../sessions/service.js';
-import { forgejoAccounts, forgejoPulls } from '../gitServer/forgejo.js';
-import { hostedRepo } from '../gitServer/paths.js';
+import { forgejoAccounts, forgejoPulls, projectForgeRepo, remoteForgeRepo, type ForgejoRepo } from '../gitServer/forgejo.js';
 import { githubOwnerOf, githubService } from '../settings/github.js';
 import { gitlabService, projectGitlabRepo, refreshKnownGitlabHosts } from '../settings/gitlab.js';
 import { gitlabMergeRequests, type GitlabTarget } from './gitlabMergeRequests.js';
@@ -418,7 +417,8 @@ export function gitlabRepoRef(path: string): GithubRepoRef {
 }
 
 function repoOf(project: { gitUrl: string | null; gitHosted?: boolean; slug?: string }): GithubRepoRef {
-  if (project.gitHosted && project.slug) return hostedRepo(project.slug);
+  const forge = projectForgeRepo(project);
+  if (forge) return { owner: forge.owner, name: forge.name };
   const repo = parseGithubRepo(project.gitUrl);
   if (repo) return repo;
   const gitlab = project.gitHosted ? null : projectGitlabRepo(project.gitUrl);
@@ -435,7 +435,7 @@ const projectRepo = async (projectId: string): Promise<GithubRepoRef> => {
 async function onGitlab(projectId: string, repoRef?: GithubRepoRef | null): Promise<{ host: string; namespace: string; path: string } | null> {
   if (repoRef) return null;
   const project = await projectService.get(projectId);
-  if (project.gitHosted || parseGithubRepo(project.gitUrl)) return null;
+  if (project.gitHosted || parseGithubRepo(project.gitUrl) || remoteForgeRepo(project.gitUrl)) return null;
   await refreshKnownGitlabHosts();
   return projectGitlabRepo(project.gitUrl);
 }
@@ -447,15 +447,21 @@ async function gitlabTarget(repo: { host: string; namespace: string; path: strin
   return { host: repo.host, path: repo.path, token };
 }
 
-/** Les PR de ce dépôt sont-elles dans Forgejo ? Celles du projet hébergé ; jamais celles d'un autre dépôt (`repoRef`). */
-async function onForgejo(projectId: string, repoRef?: GithubRepoRef | null): Promise<boolean> {
-  if (repoRef) return false;
-  return Boolean((await projectService.get(projectId)).gitHosted);
+/**
+ * Dépôt Forgejo des PR : celui du projet hébergé (forge du serveur) ou d'un projet dont le dépôt est sur une forge
+ * distante (`FORGEJO_REMOTES`) ; null sinon, et jamais pour un autre dépôt (`repoRef`).
+ */
+async function onForgejo(projectId: string, repoRef?: GithubRepoRef | null): Promise<ForgejoRepo | null> {
+  if (repoRef) return null;
+  return projectForgeRepo(await projectService.get(projectId));
 }
 
-/** Compte Forgejo de la personne qui agit (créé au besoin), au nom duquel la PR est ouverte ou fusionnée ; null : l'administrateur. */
-async function forgejoActor(userId: string | null | undefined): Promise<string | null> {
-  if (!userId) return null;
+/**
+ * Compte Forgejo de la personne qui agit (créé au besoin), au nom duquel la PR est ouverte ou fusionnée ; null :
+ * l'administrateur. Forge distante : toujours null (on y agit avec le compte de son jeton, sans `sudo`).
+ */
+async function forgejoActor(userId: string | null | undefined, repo?: ForgejoRepo | null): Promise<string | null> {
+  if (!userId || (repo?.forge && !repo.forge.local)) return null;
   return forgejoAccounts.ensure(await userService.get(userId));
 }
 
@@ -482,7 +488,7 @@ export const pullRequestService = {
   /** Le projet a-t-il des pull requests (dépôt GitHub ou GitLab, ou dépôt hébergé dans Forgejo) ? */
   hasPullRequests: async (projectId: string) => {
     const project = await projectService.get(projectId);
-    return project.gitHosted || Boolean(parseGithubRepo(project.gitUrl)) || Boolean(await onGitlab(projectId));
+    return Boolean(projectForgeRepo(project)) || Boolean(parseGithubRepo(project.gitUrl)) || Boolean(await onGitlab(projectId));
   },
 
   /**
@@ -504,8 +510,8 @@ export const pullRequestService = {
         const target = await gitlabTarget(gl, userId);
         return cached(repoKey(repo, `gitlab:list:${filter}:${limit}:${userId ?? ''}`), () => gitlabMergeRequests.list(projectId, target, filter, limit), opts);
       }
-      if (project.gitHosted) {
-        const fjRepo = repo;
+      const fjRepo = projectForgeRepo(project);
+      if (fjRepo) {
         return cached(repoKey(fjRepo, `forgejo:list:${filter}:${limit}`), () => forgejoPulls.list(projectId, fjRepo, filter, Math.min(Math.max(limit, 1), 100)), opts);
       }
     }
@@ -531,7 +537,8 @@ export const pullRequestService = {
   /** Une PR du dépôt du projet, ou de `repo` (un autre dépôt GitHub, lu avec le compte de la personne qui le sert). */
   async get(projectId: string, userId: string | null | undefined, number: number, repoRef?: GithubRepoRef | null): Promise<PullRequest> {
     const repo = repoRef ?? (await projectRepo(projectId));
-    if (await onForgejo(projectId, repoRef)) return forgejoPulls.get(projectId, repo, number);
+    const fjRepo = await onForgejo(projectId, repoRef);
+    if (fjRepo) return forgejoPulls.get(projectId, fjRepo, number);
     const gl = await onGitlab(projectId, repoRef);
     if (gl) return gitlabMergeRequests.get(projectId, await gitlabTarget(gl, userId), number);
     const token = await requireToken(projectId, userId, repoRef);
@@ -567,7 +574,7 @@ export const pullRequestService = {
     const gl = await onGitlab(ref.projectId);
     const base =
       project.gitBranch ||
-      (project.gitHosted ? await forgejoPulls.defaultBranch(repo) : gl ? await gitlabMergeRequests.defaultBranch(await gitlabTarget(gl, userId)) : await defaultBranch(repo, await requireToken(ref.projectId, userId)));
+      (projectForgeRepo(project) ? await forgejoPulls.defaultBranch(projectForgeRepo(project)!) : gl ? await gitlabMergeRequests.defaultBranch(await gitlabTarget(gl, userId)) : await defaultBranch(repo, await requireToken(ref.projectId, userId)));
     if (branch === base) throw new AppError(`Vous êtes sur la branche de base (${base}) : créez ou choisissez une autre branche`);
     await git(['fetch', 'origin', base], cwd, await gitAuthFor(project, userId)).catch(() => undefined);
     const baseRef = (await git(['rev-parse', '--verify', '--quiet', `origin/${base}`], cwd).catch(() => '')) ? `origin/${base}` : base;
@@ -622,15 +629,16 @@ export const pullRequestService = {
       }
       repo = (await remoteRepoOf(cwd)) ?? repoOf(project);
     }
-    const projectRepoRef = project.gitHosted ? hostedRepo(project.slug) : parseGithubRepo(project.gitUrl);
+    const fjRepo = projectForgeRepo(project);
+    const projectRepoRef = fjRepo ?? parseGithubRepo(project.gitUrl);
     const sameAsProject = Boolean(projectRepoRef && repoFullName(projectRepoRef).toLowerCase() === repoFullName(repo).toLowerCase());
     const branch = await currentBranch(cwd);
-    // Dépôt hébergé : la PR est ouverte dans Forgejo, au nom de la personne qui agit.
-    if (project.gitHosted && sameAsProject && cwd === root) {
-      const base = validateBranchName(input.base?.trim() || project.gitBranch || (await forgejoPulls.defaultBranch(repo)));
+    // Dépôt dans Forgejo (hébergé, ou forge distante) : la PR y est ouverte, au nom de la personne qui agit (forge du serveur).
+    if (fjRepo && sameAsProject && cwd === root) {
+      const base = validateBranchName(input.base?.trim() || project.gitBranch || (await forgejoPulls.defaultBranch(fjRepo)));
       if (branch === base) throw new AppError('La branche et la base sont identiques');
       await gitService.push(ref, userId);
-      const number = await forgejoPulls.create(repo, { title, head: branch, base, body: input.body ?? '', draft: Boolean(input.draft) }, await forgejoActor(userId));
+      const number = await forgejoPulls.create(fjRepo, { title, head: branch, base, body: input.body ?? '', draft: Boolean(input.draft) }, await forgejoActor(userId, fjRepo));
       invalidate(repo);
       return this.get(ref.projectId, userId, number);
     }
@@ -663,8 +671,13 @@ export const pullRequestService = {
     const expr = ref.trim();
     if (!expr || !/^[A-Za-z0-9][A-Za-z0-9._\/~^-]*$/.test(expr) || expr.includes('..')) throw new AppError(`Référence invalide : ${ref}`);
     const project = await projectService.get(projectId);
+    const fjRepo = projectForgeRepo(project);
+    if (fjRepo) {
+      const status = await forgejoPulls.commitStatus(fjRepo, expr);
+      return { ref: expr, sha: status.sha, state: status.state, checks: status.checks };
+    }
     const repo = parseGithubRepo(project.gitUrl);
-    if (!repo || project.gitHosted) throw new AppError("L'état de la CI n'est disponible que pour un dépôt GitHub");
+    if (!repo) throw new AppError("L'état de la CI n'est disponible que pour un dépôt GitHub ou Forgejo");
     const token = await requireToken(projectId, userId);
     const data = await graphql<{ repository: { object: { oid?: string; statusCheckRollup?: GqlRollup } | null } }>(
       token,
@@ -679,6 +692,8 @@ export const pullRequestService = {
 
   /** Poste un commentaire sur la PR (fil de conversation GitHub) avec le compte de la personne ; renvoie son URL. */
   async comment(projectId: string, userId: string | null | undefined, number: number, body: string, repoRef?: GithubRepoRef | null): Promise<string> {
+    const fjRepo = await onForgejo(projectId, repoRef);
+    if (fjRepo) return forgejoPulls.comment(fjRepo, number, body, await forgejoActor(userId, fjRepo));
     const gl = await onGitlab(projectId, repoRef);
     if (gl) return gitlabMergeRequests.comment(await gitlabTarget(gl, userId), number, body);
     const repo = repoRef ?? (await projectRepo(projectId));
@@ -692,7 +707,8 @@ export const pullRequestService = {
     const repo = repoRef ?? (await projectRepo(projectId));
     const pr = await this.get(projectId, userId, number, repoRef);
     if (pr.state !== 'OPEN') throw new AppError(`La pull request #${number} n'est pas ouverte`);
-    if (await onForgejo(projectId, repoRef)) await forgejoPulls.close(repo, number, await forgejoActor(userId));
+    const fjRepo = await onForgejo(projectId, repoRef);
+    if (fjRepo) await forgejoPulls.close(fjRepo, number, await forgejoActor(userId, fjRepo));
     else {
       const gl = await onGitlab(projectId, repoRef);
       if (gl) await gitlabMergeRequests.close(await gitlabTarget(gl, userId), number);
@@ -719,7 +735,7 @@ export const pullRequestService = {
     if (pr.isDraft) throw new AppError(`Pull request en brouillon : marquez-la prête pour la revue sur ${forgeName} avant de la fusionner`);
     let sha: string | null = null;
     if (forgejo) {
-      sha = await forgejoPulls.merge(repo, number, method, await forgejoActor(userId));
+      sha = await forgejoPulls.merge(forgejo, number, method, await forgejoActor(userId, forgejo));
     } else if (gitlab) {
       sha = await gitlabMergeRequests.merge(gitlab, number, method);
     } else {
@@ -741,7 +757,7 @@ export const pullRequestService = {
 
     if (cleanup.deleteRemoteBranch && !pr.isCrossRepository) {
       try {
-        if (forgejo) await forgejoPulls.deleteBranch(repo, branch);
+        if (forgejo) await forgejoPulls.deleteBranch(forgejo, branch);
         else if (gitlab) await gitlabMergeRequests.deleteBranch(gitlab, branch);
         else await rest(token!, 'DELETE', `/repos/${repo.owner}/${repo.name}/git/refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}`);
       } catch (err) {

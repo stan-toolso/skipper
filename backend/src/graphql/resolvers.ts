@@ -69,6 +69,7 @@ import { config } from '../config.js';
 import { gitService } from '../git/service.js';
 import { repoBrowser, type RepoEntry, type RepoRef } from '../gitServer/browse.js';
 import { gitServer } from '../gitServer/service.js';
+import { remoteForgeOf } from '../gitServer/forgejo.js';
 import type { GitBackup } from '../gitServer/backups.js';
 import { archiveSessionCascade, archiveWorksessionCascade, deleteProjectCascade, deleteSessionCascade, deleteWorksessionCascade, restoreWorksessionCascade } from '../projects/cleanup.js';
 import { importProjectArchive, MAX_IMPORT_BYTES } from '../exports/service.js';
@@ -664,7 +665,7 @@ export const resolvers = {
   },
 
   PullRequest: {
-    forgeName: (pr: PullRequest) => (pr.forge === 'gitlab' ? 'GitLab' : config.forgejo.url && pr.url.startsWith(`${config.forgejo.url}/`) ? 'Forgejo' : 'GitHub'),
+    forgeName: (pr: PullRequest) => (pr.forge === 'gitlab' ? 'GitLab' : (config.forgejo.url && pr.url.startsWith(`${config.forgejo.url}/`)) || remoteForgeOf(pr.url) ? 'Forgejo' : 'GitHub'),
     worksession: async (pr: PullRequest) => (pr.isCrossRepository ? null : (await worksessionService.listByProject(pr.projectId)).find((w) => w.branch === pr.headRefName) ?? null),
     tasks: async (pr: PullRequest) => (pr.isCrossRepository ? [] : (await taskService.list({ projectId: pr.projectId, limit: 1000 })).filter((t) => t.branch === pr.headRefName)),
   },

@@ -7,6 +7,7 @@ import type { PullRequest, PullRequestFilter } from '../git/pullRequests.js';
 import { log } from '../log.js';
 import { decryptSecret, encryptSecret } from '../settings/crypto.js';
 import { forgeAccountRepository } from './accounts.js';
+import { hostedRepo } from './paths.js';
 import type { ProjectRole, User } from '../users/types.js';
 
 const execFileAsync = promisify(execFile);
@@ -33,25 +34,81 @@ export function requireForgejo(): void {
   if (!forgejoConfigured()) throw new AppError("L'hébergement de dépôts n'est pas configuré sur ce serveur (Forgejo : FORGEJO_URL, FORGEJO_TOKEN)");
 }
 
-interface ApiOptions {
-  /** Compte Forgejo au nom duquel agir (administrateur sinon). */
-  sudo?: string | null;
-  query?: Record<string, string | number | boolean>;
+/**
+ * Forge à laquelle parle un appel : celle du serveur (adresse interne, jeton administrateur, `sudo` possible) ou une forge
+ * distante de `config.forgejo.remotes` (adresse publique, jeton d'un compte ordinaire, jamais de `sudo`).
+ */
+export interface ForgejoTarget {
+  /** Adresse publique (URL de clone et des pages), sans barre finale. */
+  url: string;
+  /** Adresse à laquelle le serveur appelle l'API et git. */
+  apiUrl: string;
+  token: string;
+  /** Forge du serveur (dépôts hébergés) ? */
+  local: boolean;
 }
 
-/** Appel de l'API de Forgejo (adresse interne, jeton administrateur). Une erreur porte le code HTTP et le message de Forgejo. */
+/** Dépôt d'une forge Forgejo ; sans `forge` : celle du serveur. */
+export interface ForgejoRepo {
+  owner: string;
+  name: string;
+  forge?: ForgejoTarget | null;
+}
+
+/** Forge du serveur (dépôts hébergés). */
+export function localForge(): ForgejoTarget {
+  return { url: config.forgejo.url, apiUrl: config.forgejo.internalUrl, token: config.forgejo.token, local: true };
+}
+
+/** Forge distante qui sert cette URL (de clone, de dépôt ou de pull request), null sinon. */
+export function remoteForgeOf(url: string | null | undefined): ForgejoTarget | null {
+  if (!url) return null;
+  const u = url.trim().toLowerCase();
+  const remote = config.forgejo.remotes.find((r) => u.startsWith(`${r.url.toLowerCase()}/`));
+  return remote ? { url: remote.url, apiUrl: remote.url, token: remote.token, local: false } : null;
+}
+
+/** Dépôt d'une forge distante depuis son URL (« <forge>/owner/name(.git) »), null si l'URL n'est pas celle d'une forge distante. */
+export function remoteForgeRepo(url: string | null | undefined): ForgejoRepo | null {
+  const forge = remoteForgeOf(url);
+  if (!forge) return null;
+  const m = url!.trim().slice(forge.url.length).match(/^\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/);
+  return m ? { owner: m[1], name: m[2], forge } : null;
+}
+
+/**
+ * Dépôt Forgejo d'un projet : celui de la forge du serveur pour un projet hébergé, celui d'une forge distante quand son
+ * URL de dépôt en relève ; null sinon (GitHub, GitLab, autre).
+ */
+export function projectForgeRepo(project: { gitUrl: string | null; gitHosted?: boolean; slug?: string }): ForgejoRepo | null {
+  if (project.gitHosted && project.slug) return { ...hostedRepo(project.slug), forge: localForge() };
+  if (project.gitHosted) return null;
+  return remoteForgeRepo(project.gitUrl);
+}
+
+interface ApiOptions {
+  /** Compte Forgejo au nom duquel agir (administrateur sinon) ; ignoré sur une forge distante. */
+  sudo?: string | null;
+  query?: Record<string, string | number | boolean>;
+  /** Forge visée ; défaut : celle du serveur. */
+  forge?: ForgejoTarget | null;
+}
+
+/** Appel de l'API de Forgejo (forge du serveur par défaut : adresse interne, jeton administrateur). Une erreur porte le code HTTP et le message de Forgejo. */
 export async function forgejoApi<T>(method: string, apiPath: string, body?: unknown, opts: ApiOptions = {}): Promise<T> {
-  requireForgejo();
-  const url = new URL(`${config.forgejo.internalUrl}/api/v1${apiPath}`);
+  const forge = opts.forge ?? null;
+  if (!forge || forge.local) requireForgejo();
+  const target = forge ?? localForge();
+  const url = new URL(`${target.apiUrl}/api/v1${apiPath}`);
   for (const [k, v] of Object.entries(opts.query ?? {})) url.searchParams.set(k, String(v));
-  if (opts.sudo) url.searchParams.set('sudo', opts.sudo);
+  if (opts.sudo && target.local) url.searchParams.set('sudo', opts.sudo);
   const res = await fetch(url, {
     method,
-    headers: { Authorization: `token ${config.forgejo.token}`, Accept: 'application/json', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { Authorization: `token ${target.token}`, Accept: 'application/json', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(30_000),
   }).catch((err: Error) => {
-    throw new AppError(`Forgejo injoignable (${config.forgejo.internalUrl}) : ${err.message}`);
+    throw new AppError(`Forgejo injoignable (${target.apiUrl}) : ${err.message}`);
   });
   const text = await res.text();
   let data: unknown = null;
@@ -80,6 +137,12 @@ export function forgejoGitAuthArgs(): string[] {
   // Depuis le serveur, l'adresse publique est réécrite vers l'adresse directe (sans nginx ni connexion par session).
   if (config.forgejo.internalUrl !== config.forgejo.url) args.push('-c', `url.${config.forgejo.internalUrl}/.insteadOf=${config.forgejo.url}/`);
   return args;
+}
+
+/** En-tête d'authentification git des commandes du serveur sur le dépôt d'une forge distante (jeton du compte déclaré). */
+export function remoteForgeGitAuthArgs(forge: ForgejoTarget): string[] {
+  const basic = Buffer.from(`skipper:${forge.token}`).toString('base64');
+  return ['-c', `http.${forge.url}/.extraheader=AUTHORIZATION: basic ${basic}`];
 }
 
 // --- Comptes -------------------------------------------------------------------
@@ -296,7 +359,7 @@ interface FjReview {
   dismissed?: boolean;
 }
 
-const repoPath = (repo: { owner: string; name: string }) => `/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`;
+const repoPath = (repo: ForgejoRepo) => `/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`;
 
 /** État d'un statut de commit Forgejo, au vocabulaire de Skipper (celui de GitHub). */
 function statusState(state: string | null | undefined): string | null {
@@ -331,7 +394,7 @@ export function reviewDecisionOf(reviews: FjReview[]): string | null {
 const reviewState = (s: string) => (s === 'REQUEST_CHANGES' ? 'CHANGES_REQUESTED' : s === 'COMMENT' ? 'COMMENTED' : s === 'REQUEST_REVIEW' ? 'PENDING' : s);
 
 /** PR Forgejo au format de Skipper ; `details` : statuts du dernier commit et revues (lus pour les PR ouvertes). */
-export function toPullRequest(projectId: string, repo: { owner: string; name: string }, p: FjPull, details: { status?: FjStatus | null; reviews?: FjReview[] } = {}): PullRequest {
+export function toPullRequest(projectId: string, repo: ForgejoRepo, p: FjPull, details: { status?: FjStatus | null; reviews?: FjReview[] } = {}): PullRequest {
   const state = p.merged ? 'MERGED' : p.state === 'closed' ? 'CLOSED' : 'OPEN';
   const checksState = statusState(details.status?.state);
   const reviewDecision = reviewDecisionOf(details.reviews ?? []);
@@ -369,26 +432,26 @@ export function toPullRequest(projectId: string, repo: { owner: string; name: st
   };
 }
 
-async function withDetails(projectId: string, repo: { owner: string; name: string }, p: FjPull): Promise<PullRequest> {
+async function withDetails(projectId: string, repo: ForgejoRepo, p: FjPull): Promise<PullRequest> {
   if (p.state !== 'open') return toPullRequest(projectId, repo, p);
   const [status, reviews] = await Promise.all([
-    forgejoApi<FjStatus>('GET', `${repoPath(repo)}/commits/${p.head.sha}/status`).catch(() => null),
-    forgejoApi<FjReview[]>('GET', `${repoPath(repo)}/pulls/${p.number}/reviews`).catch(() => []),
+    forgejoApi<FjStatus>('GET', `${repoPath(repo)}/commits/${p.head.sha}/status`, undefined, { forge: repo.forge }).catch(() => null),
+    forgejoApi<FjReview[]>('GET', `${repoPath(repo)}/pulls/${p.number}/reviews`, undefined, { forge: repo.forge }).catch(() => []),
   ]);
   return toPullRequest(projectId, repo, p, { status, reviews });
 }
 
 export const forgejoPulls = {
-  async defaultBranch(repo: { owner: string; name: string }): Promise<string> {
-    return (await forgejoApi<{ default_branch: string }>('GET', repoPath(repo))).default_branch;
+  async defaultBranch(repo: ForgejoRepo): Promise<string> {
+    return (await forgejoApi<{ default_branch: string }>('GET', repoPath(repo), undefined, { forge: repo.forge })).default_branch;
   },
 
   /** PR du dépôt, les plus récemment mises à jour d'abord (statuts et revues lus pour les PR ouvertes). */
-  async list(projectId: string, repo: { owner: string; name: string }, filter: PullRequestFilter, limit: number): Promise<PullRequest[]> {
+  async list(projectId: string, repo: ForgejoRepo, filter: PullRequestFilter, limit: number): Promise<PullRequest[]> {
     const state = filter === 'OPEN' ? 'open' : filter === 'ALL' ? 'all' : 'closed';
     const pulls: FjPull[] = [];
     for (let page = 1; pulls.length < limit && page <= 5; page++) {
-      const batch = await forgejoApi<FjPull[]>('GET', `${repoPath(repo)}/pulls`, undefined, { query: { state, sort: 'recentupdate', limit: 50, page } });
+      const batch = await forgejoApi<FjPull[]>('GET', `${repoPath(repo)}/pulls`, undefined, { query: { state, sort: 'recentupdate', limit: 50, page }, forge: repo.forge });
       pulls.push(...batch);
       if (batch.length < 50) break;
     }
@@ -396,8 +459,8 @@ export const forgejoPulls = {
     return Promise.all(kept.map((p) => withDetails(projectId, repo, p)));
   },
 
-  async get(projectId: string, repo: { owner: string; name: string }, number: number): Promise<PullRequest> {
-    const p = await forgejoApi<FjPull>('GET', `${repoPath(repo)}/pulls/${number}`).catch((err) => {
+  async get(projectId: string, repo: ForgejoRepo, number: number): Promise<PullRequest> {
+    const p = await forgejoApi<FjPull>('GET', `${repoPath(repo)}/pulls/${number}`, undefined, { forge: repo.forge }).catch((err) => {
       if (notFound(err)) throw new AppError(`Pull request #${number} introuvable dans ${repo.owner}/${repo.name}`);
       throw err;
     });
@@ -405,10 +468,10 @@ export const forgejoPulls = {
   },
 
   /** Ouvre la PR au nom de `sudo` ; un brouillon est marqué par le préfixe « WIP: » (convention de Forgejo). */
-  async create(repo: { owner: string; name: string }, input: { title: string; head: string; base: string; body: string; draft: boolean }, sudo: string | null): Promise<number> {
+  async create(repo: ForgejoRepo, input: { title: string; head: string; base: string; body: string; draft: boolean }, sudo: string | null): Promise<number> {
     const title = input.draft && !/^wip:/i.test(input.title) ? `WIP: ${input.title}` : input.title;
     try {
-      const created = await forgejoApi<FjPull>('POST', `${repoPath(repo)}/pulls`, { title, head: input.head, base: input.base, body: input.body }, { sudo });
+      const created = await forgejoApi<FjPull>('POST', `${repoPath(repo)}/pulls`, { title, head: input.head, base: input.base, body: input.body }, { sudo, forge: repo.forge });
       return created.number;
     } catch (err) {
       if (err instanceof ForgejoError && err.status === 409) throw new AppError(`Une pull request est déjà ouverte pour la branche ${input.head}`);
@@ -418,25 +481,53 @@ export const forgejoPulls = {
   },
 
   /** Fusionne au nom de `sudo` ; renvoie le commit de fusion. */
-  async merge(repo: { owner: string; name: string }, number: number, method: 'MERGE' | 'SQUASH' | 'REBASE', sudo: string | null): Promise<string | null> {
+  async merge(repo: ForgejoRepo, number: number, method: 'MERGE' | 'SQUASH' | 'REBASE', sudo: string | null): Promise<string | null> {
     try {
-      await forgejoApi('POST', `${repoPath(repo)}/pulls/${number}/merge`, { Do: method === 'MERGE' ? 'merge' : method === 'SQUASH' ? 'squash' : 'rebase' }, { sudo });
+      await forgejoApi('POST', `${repoPath(repo)}/pulls/${number}/merge`, { Do: method === 'MERGE' ? 'merge' : method === 'SQUASH' ? 'squash' : 'rebase' }, { sudo, forge: repo.forge });
     } catch (err) {
       if (err instanceof ForgejoError && (err.status === 405 || err.status === 409)) throw new AppError(`Fusion refusée par Forgejo : ${err.message.replace(/^Forgejo \(\d+\) : /, '')}`);
       throw err;
     }
-    return (await forgejoApi<FjPull>('GET', `${repoPath(repo)}/pulls/${number}`)).merge_commit_sha ?? null;
+    return (await forgejoApi<FjPull>('GET', `${repoPath(repo)}/pulls/${number}`, undefined, { forge: repo.forge })).merge_commit_sha ?? null;
   },
 
   /** Ferme la PR sans la fusionner, au nom de `sudo` (réouvrable depuis Forgejo). */
-  async close(repo: { owner: string; name: string }, number: number, sudo: string | null): Promise<void> {
-    await forgejoApi('PATCH', `${repoPath(repo)}/pulls/${number}`, { state: 'closed' }, { sudo });
+  async close(repo: ForgejoRepo, number: number, sudo: string | null): Promise<void> {
+    await forgejoApi('PATCH', `${repoPath(repo)}/pulls/${number}`, { state: 'closed' }, { sudo, forge: repo.forge });
   },
 
-  async deleteBranch(repo: { owner: string; name: string }, branch: string): Promise<void> {
-    await forgejoApi('DELETE', `${repoPath(repo)}/branches/${branch.split('/').map(encodeURIComponent).join('/')}`).catch((err) => {
+  async deleteBranch(repo: ForgejoRepo, branch: string): Promise<void> {
+    await forgejoApi('DELETE', `${repoPath(repo)}/branches/${branch.split('/').map(encodeURIComponent).join('/')}`, undefined, { forge: repo.forge }).catch((err) => {
       // Branche déjà supprimée : 404, ou 500 « object does not exist » selon les versions de Forgejo.
       if (!notFound(err) && !(err instanceof ForgejoError && /does not exist/i.test(err.message))) throw err;
     });
+  },
+
+  /** Poste un commentaire sur la PR (fil de son ticket), au nom de `sudo` ; renvoie son URL. */
+  async comment(repo: ForgejoRepo, number: number, body: string, sudo: string | null): Promise<string> {
+    const res = await forgejoApi<{ html_url: string }>('POST', `${repoPath(repo)}/issues/${number}/comments`, { body }, { sudo, forge: repo.forge });
+    return res.html_url;
+  },
+
+  /** Statuts combinés d'une branche ou d'un commit (CI) : SHA résolu, état au vocabulaire de Skipper (null sans statut) et détail. */
+  async commitStatus(repo: ForgejoRepo, ref: string): Promise<{ sha: string; state: string | null; checks: { name: string; state: string; url: string | null }[] }> {
+    const commit = await forgejoApi<{ sha: string }>('GET', `${repoPath(repo)}/git/commits/${encodeURIComponent(ref)}`, undefined, { forge: repo.forge })
+      .catch(async (err) => {
+        if (!notFound(err) && !(err instanceof ForgejoError && err.status === 422)) throw err;
+        // Nom de branche : son dernier commit.
+        const branch = await forgejoApi<{ commit: { id: string } }>('GET', `${repoPath(repo)}/branches/${ref.split('/').map(encodeURIComponent).join('/')}`, undefined, { forge: repo.forge });
+        return { sha: branch.commit.id };
+      })
+      .catch((err) => {
+        if (notFound(err)) throw new AppError(`Branche ou commit introuvable dans ${repo.owner}/${repo.name} : ${ref}`);
+        throw err;
+      });
+    const status = await forgejoApi<FjStatus>('GET', `${repoPath(repo)}/commits/${commit.sha}/status`, undefined, { forge: repo.forge }).catch(() => null);
+    const statuses = status?.statuses ?? [];
+    return {
+      sha: commit.sha,
+      state: statuses.length ? statusState(status?.state) : null,
+      checks: statuses.map((s) => ({ name: s.context, state: statusState(s.status) ?? 'PENDING', url: s.target_url || null })),
+    };
   },
 };

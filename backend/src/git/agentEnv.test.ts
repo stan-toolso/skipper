@@ -15,7 +15,7 @@ vi.mock('../settings/gitlab.js', async (importOriginal) => ({
 }));
 vi.mock('../runners/index.js', () => ({}));
 vi.mock('../users/service.js', () => ({ userService: { get: async (id: string) => ({ id, email: `${id}@x`, name: id }) } }));
-vi.mock('../gitServer/forgejo.js', () => ({ forgejoAccounts: { agentToken: async (u: { id: string }) => `forge-${u.id}` } }));
+vi.mock('../gitServer/forgejo.js', () => ({ forgejoAccounts: { agentToken: async (u: { id: string }) => `forge-${u.id}` }, remoteForgeOf: () => null }));
 
 const { agentGitEnv, gitAccountFor } = await import('./agentEnv.js');
 

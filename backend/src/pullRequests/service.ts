@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import { AppError, NotFoundError } from '../errors.js';
 import { hostedRepo } from '../gitServer/paths.js';
+import { remoteForgeOf, remoteForgeRepo } from '../gitServer/forgejo.js';
 import type { WorkspaceRef } from '../files/service.js';
 import { projectGitlabRepo, refreshKnownGitlabHosts } from '../settings/gitlab.js';
 import { buildDraftText, gitlabRepoRef, parseGithubRepo, parseRepoFullName, pullRequestService, repoFullName, type GithubRepoRef, type PullRequest } from '../git/pullRequests.js';
@@ -81,8 +82,8 @@ export function parsePullRequestUrl(url: string): { owner: string; name: string;
   if (m) return { owner: m[1], name: m[2], number: Number(m[3]) };
   const g = t.match(/^https?:\/\/([^/]+)\/(.+)\/([^/]+)\/-\/merge_requests\/(\d+)(?:[/?#].*)?$/i);
   if (g) return { owner: g[2], name: g[3], number: Number(g[4]), gitlabHost: g[1].toLowerCase() };
-  const base = config.forgejo.url;
-  if (base && t.toLowerCase().startsWith(`${base.toLowerCase()}/`)) {
+  for (const base of [config.forgejo.url, ...config.forgejo.remotes.map((r) => r.url)]) {
+    if (!base || !t.toLowerCase().startsWith(`${base.toLowerCase()}/`)) continue;
     const f = t.slice(base.length).match(/^\/([^/]+)\/([^/]+)\/pulls\/(\d+)(?:[/?#].*)?$/);
     if (f) return { owner: f[1], name: f[2], number: Number(f[3]) };
   }
@@ -102,6 +103,8 @@ export function parsePullRequestRef(ref: string): number | null {
  */
 export function projectRepoRef(project: Pick<Project, 'gitUrl' | 'gitHosted' | 'slug'>): GithubRepoRef | null {
   if (project.gitHosted) return hostedRepo(project.slug);
+  const remote = remoteForgeRepo(project.gitUrl);
+  if (remote) return { owner: remote.owner, name: remote.name };
   const github = parseGithubRepo(project.gitUrl);
   if (github) return github;
   const gitlab = projectGitlabRepo(project.gitUrl);
@@ -110,7 +113,7 @@ export function projectRepoRef(project: Pick<Project, 'gitUrl' | 'gitHosted' | '
 
 /** Instance GitLab du dépôt d'un projet, null s'il n'est pas sur GitLab. */
 function projectGitlabHost(project: Pick<Project, 'gitUrl' | 'gitHosted'>): string | null {
-  if (project.gitHosted || parseGithubRepo(project.gitUrl)) return null;
+  if (project.gitHosted || parseGithubRepo(project.gitUrl) || remoteForgeRepo(project.gitUrl)) return null;
   return projectGitlabRepo(project.gitUrl)?.host ?? null;
 }
 
@@ -318,7 +321,7 @@ export const trackedPullRequestService = {
     const taskId = opts.taskId ?? (foreign ? null : (await taskService.forBranch(projectId, headBranch))?.id ?? null);
     const created = await pullRequestRepository.create(
       projectId,
-      { repo: repoName, number, url: url ?? (repoName ? (project.gitHosted && !foreign ? `${config.forgejo.url}/${repoName}/pulls/${number}` : gitlabHost && !foreign ? `https://${gitlabHost}/${repoName}/-/merge_requests/${number}` : `https://github.com/${repoName}/pull/${number}`) : ''), title, headBranch, baseBranch: foreign ? '' : project.gitBranch ?? '', taskId, note: validateNote(opts.note) },
+      { repo: repoName, number, url: url ?? (repoName ? (project.gitHosted && !foreign ? `${config.forgejo.url}/${repoName}/pulls/${number}` : remoteForgeOf(project.gitUrl) && !foreign ? `${remoteForgeOf(project.gitUrl)!.url}/${repoName}/pulls/${number}` : gitlabHost && !foreign ? `https://${gitlabHost}/${repoName}/-/merge_requests/${number}` : `https://github.com/${repoName}/pull/${number}`) : ''), title, headBranch, baseBranch: foreign ? '' : project.gitBranch ?? '', taskId, note: validateNote(opts.note) },
       actor,
     );
     if (created.taskId) await this.linkTaskBranch(created.taskId, headBranch);

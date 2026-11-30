@@ -598,6 +598,16 @@ L'hébergement ne se désactive pas.
   branches et tags, fichiers à une révision, historique, détail des commits (lus dans le checkout principal, références
   `origin/*` rafraîchies au plus toutes les minutes). Requêtes `repoRefs`, `repoLog`, `repoCommit`, `repoTree`, `repoFile`,
   `hostedGitAvailable` ; mutation `backupHostedGit` ; champs `Project.gitHosted`, `Project.hostedGit`.
+- **Forge Forgejo distante** (`FORGEJO_REMOTES`) : un projet ordinaire (non hébergé) peut avoir pour dépôt un dépôt
+  de la forge d'un autre serveur, typiquement une autre cellule Skipper (`https://skipper-2.toolso.io/forge/skipper/skipper.git`).
+  On déclare la forge et le jeton d'un compte qui y a le droit d'écriture : `FORGEJO_REMOTES="https://<domaine>/forge|<jeton>"`
+  (plusieurs séparées par une virgule). Git du serveur (`remoteForgeGitAuthArgs`), sessions et terminaux (credential
+  helper, `SKIPPER_GIT_TOKEN`), pull requests (liste, ouverture, fusion, fermeture, commentaires), état de la CI (statuts
+  de commit Forgejo ; sans statut, le contrôle attesté du dépôt prend le relais) passent alors par cette forge, **avec le
+  compte du jeton** (pas de `sudo` sur une forge distante) ; `projectForgeRepo` choisit la forge du projet. Pas de webhook
+  vers ce serveur : les PR sont suivies par la synchronisation périodique. Le compte du jeton doit avoir ses droits par une
+  **équipe de l'organisation** sur la forge distante, pas comme collaborateur : la cellule qui héberge le dépôt
+  resynchronise ses collaborateurs avec les membres de son projet et le retirerait.
 - Tests : `gitServer/forgejo.test.ts` (fonctions pures toujours ; contre un vrai Forgejo jetable quand
   `FORGEJO_TEST_BIN` donne le binaire, ignoré sinon).
 

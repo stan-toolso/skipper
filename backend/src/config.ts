@@ -104,8 +104,28 @@ export const config = {
      * active du backend (bleu/vert : les ports des instances changent à chaque mise à jour).
      */
     webhookUrl: process.env.FORGEJO_WEBHOOK_URL || `${env('API_URL', `http://localhost:${env('PORT', '4000')}`).replace(/\/+$/, '')}/api/forge/webhook`,
+    /**
+     * Forges Forgejo d'autres serveurs (une autre cellule Skipper, par exemple) dont les dépôts peuvent servir de dépôt
+     * à un projet : `FORGEJO_REMOTES="https://skipper-2.toolso.io/forge|<jeton>"`, plusieurs séparées par une virgule ou
+     * un saut de ligne. Le jeton (portée repository et issue en écriture, user en lecture) est celui d'un compte de cette
+     * forge qui a le droit d'écriture sur les dépôts : git, pull requests et commentaires passent par lui.
+     */
+    remotes: parseForgejoRemotes(process.env.FORGEJO_REMOTES ?? ''),
   },
 };
+
+/** Forges Forgejo distantes : « url|jeton » séparés par des virgules ou des sauts de ligne (voir `config.forgejo.remotes`). */
+export function parseForgejoRemotes(text: string): { url: string; token: string }[] {
+  return text
+    .split(/[,\n]+/)
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const i = entry.lastIndexOf('|');
+      return i < 0 ? null : { url: entry.slice(0, i).trim().replace(/\/+$/, ''), token: entry.slice(i + 1).trim() };
+    })
+    .filter((r): r is { url: string; token: string } => Boolean(r && /^https?:\/\//.test(r.url) && r.token));
+}
 
 /** Forgejo est-il configuré (hébergement de dépôts disponible) ? */
 export const forgejoConfigured = (): boolean => Boolean(config.forgejo.url && config.forgejo.token);
