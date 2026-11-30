@@ -10,6 +10,7 @@ import { RegisterPullRequestModal, TrackedPullRequestActions, TrackedPullRequest
 import { forgeOfUrl, prRef, PULL_REQUESTS, type TrackedPullRequest } from '../graphql/pullRequests';
 import StatusBadge from '../components/StatusBadge';
 import TaskActions from '../components/TaskActions';
+import TaskChecks from '../components/TaskChecks';
 import { isOverdue, Linkified, TaskBlockedBadge, TaskStalledBadge, TaskWaitingBadge, TaskPriorityBadge, TaskRefList, TaskStatusBadge, TaskTags } from '../components/TaskBadges';
 import TaskSummary from '../components/TaskSummary';
 import TaskThread from '../components/TaskThread';
@@ -175,6 +176,7 @@ export default function TaskPage() {
               />
             </Card.Body>
           </Card>
+          <TaskChecks taskId={task.id} canWrite={canWrite} />
           <Card className="mt-3">
             <Card.Header>
               Sessions ({task.sessions.length})

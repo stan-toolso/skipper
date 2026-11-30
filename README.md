@@ -1088,6 +1088,21 @@ quel commit, durée, résultat, étapes et sortie). Les agents lisent l'état de
 (branche ou commit, même lecture des checks que les PR, `git/ci.ts`). API : queries `deliveries`, `delivery`,
 `deployConfig`, `ciStatus` ; mutations `deliver`, `requestDeploy`, `cancelDelivery`, `setDeployConfig`.
 
+**Contrôles des tâches** (`backend/src/deliveries/attestedChecks.ts`, table `attested_checks`) : quand le dépôt
+déclare un contrôle (`.skipper/ci.json` **de la branche de base**, ex. `{ "command": "npm run ci", "timeout": 600 }`),
+c'est Skipper qui l'exécute et l'atteste, dans un dossier propre extrait au commit exact et l'environnement du projet.
+Chaque exécution est un objet suivi : rattaché à la tâche, à la PR et au dossier de travail, avec son déclencheur
+(commit poussé d'une PR, politique de livraison, agent, personne, `pr_open`, mise en production), qui l'a demandé, sa
+place dans la **file du projet** (un contrôle à la fois par projet, lancés par l'instance meneuse), sa durée, son code
+de sortie et la fin de sa sortie ; l'historique est gardé (une relance ne remplace rien). **Chaque commit poussé d'une
+PR ouverte d'une tâche est contrôlé** (balayage d'`origin/<branche>` chaque minute ; les commits dépassés en file sont
+annulés). Les agents demandent le contrôle avec `tasks.check_run` et reçoivent le résultat par un message
+« [Contrôle] » ; un contrôle rouge d'un commit poussé revient à la session d'agent de la branche (« [Contrôle
+attesté] »). Interface : section **Contrôles** de la page d'une tâche (historique, sortie, Lancer/Relancer, Annuler
+un contrôle en file) et pastille sur la carte de la tâche dans la sidebar. API : `Task.checks`, `Task.latestCheck`,
+`Task.checkConfigured`, `TrackedPullRequest.attestedCheck` ; mutations `runTaskCheck`, `cancelTaskCheck` (journal
+d'audit `task.check_run` / `task.check_cancel`).
+
 **Depuis un agent** (serveur MCP `deliveries`, `backend/src/deliveries/mcp.ts`) : une session lit et modifie les
 réglages de l'onglet Livraisons. Outils libres (lecture, droits de la personne qui pilote) : `deploy_config` (mise en
 production) et `policy` (politique de livraison, compte de fusion). Outils soumis à l'autorisation de la personne :

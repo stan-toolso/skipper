@@ -697,6 +697,14 @@
 .wb-meta-pr.wt-pr-draft { color: var(--cc-dim); }
 .wb-meta-pr.wt-pr-pending { color: var(--cc-dim); background: none; outline: 1px dashed var(--cc-dimmer); outline-offset: -1px; }
 .wb-meta-task.task-done .bi { color: var(--cc-green); }
+/* Contrôle de la PR (Sidebar.tsx, CheckChip) : icône seule ; en cours, rouge et en erreur sur fond teinté pour se voir de loin. */
+.wb-meta-check { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; color: var(--cc-dim); text-decoration: none; }
+.wb-ws-meta > .wb-meta-check:not(.check-passed) { padding: 0 5px; border-radius: 8px; line-height: 15px; }
+.wb-meta-check:hover { color: var(--cc-fg); }
+.wb-meta-check.check-passed { color: var(--cc-green); }
+.wb-meta-check.check-running, .wb-meta-check.check-pending { color: var(--cc-accent); background: var(--cc-accent-soft); }
+.wb-meta-check.check-failed { color: var(--cc-red); background: var(--cc-red-soft); }
+.wb-meta-check.check-error { color: var(--cc-yellow); background: var(--cc-yellow-soft); }
 .wb-meta-model { flex: 0 0 auto; color: var(--cc-dimmer); font-family: var(--cc-font-mono); font-size: 10px; }
 .wb-ws-link .wb-meta-model { margin-left: auto; }
 /* La tête d'une carte tient sur une ligne : la phrase d'état ne passe jamais à la ligne, se montre entière quand elle
@@ -885,6 +893,13 @@
 .pr-stage-cancelled { color: var(--cc-dimmer); text-decoration: line-through; }
 .pr-toolbar .pr-search { width: 260px; }
 .tracked-pr-item { background: var(--cc-bg-elevated); }
+/* Contrôles d'une tâche (components/TaskChecks.tsx) : un filet de couleur à l'état, la sortie dans un bloc défilant. */
+.task-check { background: var(--cc-bg-elevated); border-left-width: 3px !important; }
+.task-check-passed { border-left-color: var(--cc-green) !important; }
+.task-check-failed { border-left-color: var(--cc-red) !important; }
+.task-check-error { border-left-color: var(--cc-yellow) !important; }
+.task-check-running, .task-check-queued { border-left-color: var(--cc-accent) !important; }
+.task-check-log { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--cc-font-mono); background: var(--cc-bg); border: 1px solid var(--cc-border-soft); border-radius: var(--cc-radius-sm); padding: 0.5rem; color: var(--cc-fg); }
 /* Liens vers les tâches et sessions reliées (fenêtre de détail d'une PR) : un titre long se tronque. */
 .pr-related .btn { max-width: 100%; }
 

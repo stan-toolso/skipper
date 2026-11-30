@@ -112,11 +112,10 @@ vi.mock('./attestedChecks.js', () => ({
     find: async (_p: string, sha: string) => m.checks[sha] ?? null,
     failedCount: async () => m.failedChecks,
     attachToPullRequest: async () => undefined,
-    busy: () => false,
-    recover: async () => undefined,
-    start: async (_project: unknown, input: { sha: string; config: { command: string } }) => {
+    onFinished: () => undefined,
+    enqueue: async (_project: unknown, input: { sha: string; config: { command: string } }) => {
       m.started.push({ sha: input.sha, command: input.config.command });
-      return { id: 'c1' };
+      return { check: { id: 'c1' }, created: true };
     },
   },
 }));
@@ -343,13 +342,6 @@ describe('livraison autonome : contrôle attesté, mode par défaut, relecture d
     await deliveryPolicyService.afterReview(session, { auto: true, pullRequestId: 'pr1', verdict: 'approved', report: '✅ Rien de bloquant' } as never);
     await deliveryPolicyService.afterReview(session, { auto: false, pullRequestId: 'pr1', verdict: 'blocking', report: '❌ x' } as never);
     expect(m.sent).toHaveLength(1);
-  });
-
-  it('un contrôle attesté rouge revient au développeur avec la fin de la sortie', async () => {
-    await deliveryPolicyService.afterCheck('p', 'pr1', { status: 'failed', sha: 'abc1234567', command: './test.sh ci', seconds: 180, log: 'FAIL back/plan.test.ts' } as never);
-    expect(m.sent).toHaveLength(1);
-    expect(m.sent[0].text).toContain('[Contrôle attesté]');
-    expect(m.sent[0].text).toContain('FAIL back/plan.test.ts');
   });
 
   it('trois relectures automatiques défavorables : tâche « bloquée » et administrateur prévenu, une seule fois', async () => {

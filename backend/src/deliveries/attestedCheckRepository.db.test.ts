@@ -46,29 +46,57 @@ describe.skipIf(!adminUrl)('contrôles attestés (PostgreSQL)', () => {
     await admin((c) => c.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`));
   });
 
-  it('un contrôle par commit ; une erreur se reprend, un résultat jamais', async () => {
-    const input = { projectId: project, sha: 'abc', branch: 'b', pullRequestId: prId, command: './test.sh ci', instanceId: 'i1' };
-    const c = await repo.claim(input);
-    expect(c).toMatchObject({ status: 'running', attempts: 1, source: 'skipper' });
-    expect(await repo.claim(input)).toBeNull();
-    await repo.finish(c!.id, { status: 'error', error: 'git' });
-    const again = await repo.claim(input);
-    expect(again).toMatchObject({ status: 'running', attempts: 2, error: null });
-    await repo.finish(again!.id, { status: 'failed', seconds: 12, log: 'FAIL' });
-    expect(await repo.claim(input)).toBeNull();
+  it('file : un contrôle actif par commit, un en cours par projet ; historique gardé, relance sur demande', async () => {
+    const task = await id(`INSERT INTO tasks (project_id, title, status, created_by_type) VALUES ($1, 'Écran', 'in_progress', 'human') RETURNING id`, [project]);
+    const input = { projectId: project, sha: 'abc', branch: 'b', taskId: task, pullRequestId: prId, worksessionId: null, trigger: 'push' as const, command: './test.sh ci', timeoutSeconds: 600 };
+    const first = await repo.enqueue(input);
+    expect(first).toMatchObject({ created: true, check: { status: 'queued', attempts: 1, trigger: 'push', taskId: task } });
+    // Même commit encore actif : le demandeur s'y rattache, pas de doublon.
+    const again = await repo.enqueue({ ...input, trigger: 'agent', requestedByUserId: stan });
+    expect(again).toMatchObject({ created: false, check: { id: first.check.id, requestedByUserId: stan } });
+    const other = await repo.enqueue({ ...input, sha: 'def' });
+    expect(await repo.queuePosition(other.check)).toBe(2);
+
+    const running = await repo.claimNext('i1');
+    expect(running).toMatchObject({ id: first.check.id, status: 'running', instanceId: 'i1' });
+    expect(running?.startedAt).not.toBeNull();
+    // Un seul en cours par projet : le suivant attend.
+    expect(await repo.claimNext('i2')).toBeNull();
+    await repo.finish(running!.id, { status: 'error', error: 'git' });
+    // Une erreur se relance (nouvelle exécution, rang 2), un résultat seulement sur demande.
+    const retry = await repo.enqueue({ ...input, trigger: 'policy' });
+    expect(retry).toMatchObject({ created: true, check: { attempts: 2 } });
+    expect((await repo.cancel(other.check.id, stan))?.status).toBe('cancelled');
+    const r2 = await repo.claimNext('i1');
+    expect(r2?.id).toBe(retry.check.id);
+    await repo.finish(r2!.id, { status: 'failed', seconds: 12, exitCode: 1, log: 'FAIL' });
+    expect(await repo.enqueue(input)).toMatchObject({ created: false, check: { status: 'failed' } });
+    expect(await repo.enqueue({ ...input, trigger: 'manual', force: true })).toMatchObject({ created: true, check: { attempts: 3 } });
     expect(await repo.failedCount(prId)).toBe(1);
-    expect(await repo.latestForPullRequest(prId)).toMatchObject({ sha: 'abc', status: 'failed', seconds: 12 });
-    expect((await repo.latestForPullRequests([prId])).get(prId)?.sha).toBe('abc');
+    expect(await repo.latestForPullRequest(prId)).toMatchObject({ sha: 'abc', status: 'queued', attempts: 3 });
+    expect((await repo.latestForTasks([task])).get(task)?.attempts).toBe(3);
+    expect((await repo.listForTask(task)).map((c) => c.status)).toEqual(['queued', 'failed', 'cancelled', 'error']);
   });
 
-  it('pr_open : n’écrase rien, puis rattaché à la PR ; contrôles orphelins passés en erreur', async () => {
-    await repo.recordFromPrOpen({ projectId: project, sha: 'abc', branch: 'b', command: 'x', passed: true, seconds: 1, log: null });
-    expect((await repo.find(project, 'abc'))?.status).toBe('failed');
-    await repo.recordFromPrOpen({ projectId: project, sha: 'def', branch: 'b', command: './test.sh ci', passed: true, seconds: 90, log: null });
-    await repo.attachToPullRequest(project, 'def', prId);
-    expect(await repo.find(project, 'def')).toMatchObject({ status: 'passed', source: 'pr_open', pullRequestId: prId });
-    await repo.claim({ projectId: project, sha: 'ghi', branch: 'b', pullRequestId: prId, command: 'c', instanceId: 'disparue' });
-    expect(await repo.failStale(['i1'], 90)).toBe(1);
+  it('commits poussés dépassés annulés ; pr_open n’écrase rien ; contrôles orphelins passés en erreur', async () => {
+    const base = { projectId: project, branch: 'b', taskId: null, pullRequestId: prId, worksessionId: null, command: 'c', timeoutSeconds: 60 };
+    await repo.enqueue({ ...base, sha: 'p1', trigger: 'push' });
+    await repo.enqueue({ ...base, sha: 'p2', trigger: 'push', requestedBySessionId: null, requestedByUserId: stan });
+    expect(await repo.cancelSupersededPushes(prId, 'p3')).toBe(1);
+    expect((await repo.find(project, 'p2'))?.status).toBe('queued');
+
+    await repo.recordFromPrOpen({ projectId: project, sha: 'abc', branch: 'b', taskId: null, worksessionId: null, sessionId: null, command: 'x', passed: true, seconds: 1, log: null });
+    expect((await repo.find(project, 'abc'))?.source).toBe('skipper');
+    await repo.recordFromPrOpen({ projectId: project, sha: 'pro', branch: 'b', taskId: null, worksessionId: null, sessionId: null, command: './test.sh ci', passed: true, seconds: 90, log: null });
+    await repo.attachToPullRequest(project, 'pro', prId);
+    expect(await repo.find(project, 'pro')).toMatchObject({ status: 'passed', source: 'pr_open', trigger: 'pr_open', pullRequestId: prId });
+
+    // Libère le projet puis réserve un contrôle pour une instance disparue.
+    await pool.query(`UPDATE attested_checks SET status = 'cancelled' WHERE project_id = $1 AND status IN ('queued', 'running')`, [project]);
+    const lost = await repo.claimNow({ ...base, sha: 'ghi', trigger: 'deploy', instanceId: 'disparue' });
+    expect(lost?.status).toBe('running');
+    expect(await repo.claimNow({ ...base, sha: 'jkl', trigger: 'deploy', instanceId: 'i1' })).toBeNull();
+    expect((await repo.failStale(['i1'], 90)).map((c) => c.sha)).toEqual(['ghi']);
     expect((await repo.find(project, 'ghi'))?.status).toBe('error');
   });
 
